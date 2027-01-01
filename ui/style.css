@@ -1,0 +1,295 @@
+@font-face {
+  font-family: "Gentium Book";
+  src: url("fonts/gentium-book/GentiumBook-Regular.ttf");
+}
+@font-face {
+  font-family: "Gentium Book";
+  font-weight: 600;
+  src: url("fonts/gentium-book/GentiumBook-SemiBold.ttf");
+}
+/* Places every vowel and accent of the Hebrew Bible. */
+@font-face {
+  font-family: "Ezra SIL";
+  src: url("fonts/ezra-sil/SILEOT.ttf");
+}
+
+:root {
+  color-scheme: light dark;
+  /* The fonts of the page. Lists and buttons have the system's. */
+  --text-font: "Gentium Book", "Ezra SIL", serif;
+  --hebrew-font: "Ezra SIL", "Gentium Book", serif;
+  --text-size: 19px;
+  --background: #fdfcfa;
+  --side: #f1efea;
+  --hover: #e4e0d8;
+  --text: #1c1a17;
+  --faint: #6b665d;
+  --line: #d3cec3;
+  --accent: #7a4f1d;
+  --on-accent: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1b19;
+    --side: #262421;
+    --hover: #35322d;
+    --text: #ebe7df;
+    --faint: #a39d91;
+    --line: #454139;
+    --accent: #d9a866;
+    --on-accent: #1c1b19;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  display: flex;
+  height: 100vh;
+  margin: 0;
+  overflow: hidden;
+  background: var(--background);
+  color: var(--text);
+  font: 14px system-ui, sans-serif;
+  /* Only the texts can be selected. */
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+button,
+select {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+}
+button:hover:enabled,
+select:hover {
+  background: var(--hover);
+}
+button:disabled {
+  opacity: 0.4;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+nav {
+  display: flex;
+  flex: 0 0 250px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  background: var(--side);
+}
+#books {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+#books button,
+#books span {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 4px 4px 4px calc(8px + var(--depth) * 12px);
+  overflow: hidden;
+  border: 0;
+  background: none;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#books span {
+  font-weight: 600;
+}
+#books button:hover {
+  background: var(--hover);
+}
+#books button[aria-current] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+header {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+}
+.space {
+  flex: 1;
+}
+#notices p,
+.notices p,
+#problems p {
+  margin: 4px 12px;
+  font-style: italic;
+}
+#retry {
+  align-self: start;
+  margin: 8px;
+}
+
+#panels {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.panel {
+  display: flex;
+  /* Room in proportion to the number of columns. */
+  flex: var(--columns) 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+.panel + .panel {
+  border-inline-start: 1px solid var(--line);
+}
+.chapter {
+  display: flex;
+  gap: 6px;
+  padding: 4px 12px 8px;
+}
+.chapter h1 {
+  flex: 1;
+  overflow: hidden;
+  font-family: var(--text-font);
+  font-size: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chapter select {
+  max-width: 150px;
+}
+.scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 16px 24px 12px;
+}
+.headings,
+.row {
+  display: grid;
+  grid-template-columns: 48px repeat(var(--columns), minmax(0, 1fr));
+  column-gap: 16px;
+}
+.headings-line {
+  position: sticky;
+  top: 0;
+  padding-bottom: 8px;
+  background: var(--background);
+}
+.headings {
+  color: var(--faint);
+  font: 15px var(--text-font);
+}
+.headings :first-child {
+  grid-column: 2;
+}
+.row {
+  padding-bottom: 12px;
+}
+.label,
+.passage h2 {
+  margin: 0;
+  color: var(--faint);
+  font: 13px var(--text-font);
+}
+.label {
+  padding-top: 0.3em;
+  text-align: end;
+}
+.passage + .passage {
+  margin-top: 4px;
+}
+.text {
+  margin: 0;
+  font-family: var(--text-font);
+  font-size: var(--text-size);
+  line-height: 1.4;
+  overflow-wrap: break-word;
+  white-space: pre-line;
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+[dir="rtl"] .text {
+  font-family: var(--hebrew-font);
+  font-size: calc(var(--text-size) * 1.25);
+  line-height: 1.5;
+}
+.missing .text {
+  color: var(--faint);
+}
+/* A selection stays in the edition where it began. */
+.missing .text,
+.one-edition .passage:not(.chosen) .text {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+dialog {
+  width: min(640px, 90vw);
+  max-height: 90vh;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--background);
+  color: inherit;
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+#arrangement-dialog {
+  width: 440px;
+}
+#arrangements {
+  display: grid;
+  gap: 10px;
+}
+#editions-dialog form,
+.line {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+#editions-dialog h1,
+.line .name {
+  flex: 1;
+  min-width: 0;
+}
+.line {
+  padding: 4px 0;
+}
+.line small {
+  display: block;
+  color: var(--faint);
+}
+.line select {
+  width: 150px;
+}
+#columns {
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}

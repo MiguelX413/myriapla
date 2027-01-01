@@ -4,11 +4,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod fetch;
+mod view;
 mod window;
 
-fn main() -> Result<(), slint::PlatformError> {
-    use slint::ComponentHandle;
-
-    let (editions, versifications) = myriapla::files::load(&myriapla::files::data_folders());
-    window::open(editions, versifications)?.run()
+fn main() -> tauri::Result<()> {
+    window::run()
 }

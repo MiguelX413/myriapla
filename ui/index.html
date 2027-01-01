@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width">
+    <title>Myriapla</title>
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="page.js"></script>
+  </head>
+  <body>
+    <nav aria-label="Books">
+      <select id="arrangement" aria-label="Arrangement of books"></select>
+      <ul id="books"></ul>
+    </nav>
+    <main>
+      <header>
+        <button id="previous">← Previous</button>
+        <button id="next">Next →</button>
+        <span class="space"></span>
+        <button id="smaller" aria-label="Smaller text">A−</button>
+        <button id="larger" aria-label="Larger text">A+</button>
+        <button id="choose-editions">Editions…</button>
+      </header>
+      <div id="notices" role="status"></div>
+      <button id="retry" hidden>Try again</button>
+      <div id="panels"></div>
+    </main>
+
+    <dialog id="arrangement-dialog" aria-labelledby="arrangement-title">
+      <h1 id="arrangement-title">How should the books be arranged?</h1>
+      <p>
+        This sets the order and divisions of the list of books. Books outside it are
+        listed at the end. You can change it at any time.
+      </p>
+      <div id="arrangements"></div>
+    </dialog>
+
+    <dialog id="editions-dialog" aria-labelledby="editions-title">
+      <form method="dialog">
+        <h1 id="editions-title">Editions</h1>
+        <button id="editions-done">Done</button>
+      </form>
+      <p>
+        Editions in the same column are interlined. The first edition sets the order of
+        verses.
+      </p>
+      <div id="columns"></div>
+      <div id="problems"></div>
+      <div id="editions"></div>
+    </dialog>
+  </body>
+</html>
