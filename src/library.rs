@@ -1,184 +1,247 @@
 //! The editions that can be read, and where their texts come from.
 //!
-//! This module builds addresses and reads responses but doesn't use the network,
-//! so that it also works where requests are made differently, as in a browser.
+//! An edition is described by an `edition.toml`, see `docs/editions.md`. This
+//! module reads descriptions, builds addresses and reads responses. It doesn't use
+//! the network or files, so that it also works where those are reached
+//! differently, as in a browser.
 
 use crate::book::Book::{
-    self, Acts, Amos, Chronicles1, Chronicles2, Corinthians2, Daniel, Deuteronomy, Ecclesiastes,
-    Esther, Exodus, Ezekiel, Ezra, Genesis, Habakkuk, Haggai, Hosea, Isaiah, Jeremiah, Job, Joel,
-    John, John3, Jonah, Joshua, Judges, Kings1, Kings2, Lamentations, Leviticus, Malachi, Micah,
-    Nahum, Nehemiah, Numbers, Obadiah, Proverbs, Psalms, Revelation, Ruth, Samuel1, Samuel2,
-    SongOfSongs, Zechariah, Zephaniah,
+    self, Amos, Chronicles1, Chronicles2, Daniel, Deuteronomy, Ecclesiastes, Esther, Exodus,
+    Ezekiel, Ezra, Genesis, Habakkuk, Haggai, Hosea, Isaiah, Jeremiah, Job, Joel, Jonah, Joshua,
+    Judges, Kings1, Kings2, Lamentations, Leviticus, Malachi, Micah, Nahum, Nehemiah, Numbers,
+    Obadiah, Proverbs, Psalms, Ruth, Samuel1, Samuel2, SongOfSongs, Zechariah, Zephaniah,
 };
-use crate::reference::Label;
-use crate::text::{INCLUDED, Language, VerseText};
-use serde::Deserialize;
+use crate::reference::{Label, Locator, MAX_NUMBER, Reference};
+use crate::text::{self, TextError};
+use serde::{Deserialize, Deserializer, de};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fmt::{self, Write};
-use std::ops::RangeInclusive;
+use std::path::{Path, PathBuf};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Where an edition's texts come from.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(
+    tag = "service",
+    rename_all = "kebab-case",
+    rename_all_fields = "kebab-case",
+    deny_unknown_fields
+)]
 pub enum Source {
-    /// The texts built into the program.
-    Included,
+    /// Text files in the edition's folder. This is what an `edition.toml` without
+    /// a source means.
+    #[serde(skip)]
+    Files,
     /// <https://www.sefaria.org>
-    Sefaria,
+    Sefaria {
+        /// Sefaria's `versionTitle`.
+        version: String,
+        /// Sefaria's `languageFamilyName`, such as `hebrew`.
+        language: String,
+    },
     /// <https://bible.helloao.org>
-    FreeUseBible,
+    FreeUseBible {
+        id: String,
+        /// The service puts the titles of psalms at the start of verse 1, though
+        /// the edition doesn't count them as part of it.
+        #[serde(default)]
+        separate_psalm_titles: bool,
+    },
 }
 
 impl Source {
+    /// The service's name, or `None` for files.
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub fn service(&self) -> Option<&'static str> {
         match self {
-            Source::Included => "included",
-            Source::Sefaria => "Sefaria",
-            Source::FreeUseBible => "Free Use Bible API",
+            Source::Files => None,
+            Source::Sefaria { .. } => Some("Sefaria"),
+            Source::FreeUseBible { .. } => Some("Free Use Bible API"),
         }
     }
 }
 
-/// Editions whose verse numbers can be compared directly.
+/// Chapters with the same numbering have verse numbers that mean the same.
 ///
-/// This stands in for versification files until those exist. Sharing a system was
-/// checked by comparing which verse numbers each edition has in every chapter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// This stands in for versification files until those exist.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Numbering {
-    /// Sefaria gives all its editions of the Tanakh the same numbers.
-    Sefaria,
-    /// The King James numbers, which later English Bibles and Greek New
-    /// Testaments mostly keep.
-    KingJames,
-    /// Brenton's Septuagint, Greek and English.
-    Brenton,
-    /// Chapters that an edition divides in its own way.
-    Own(&'static str),
+    Shared(String),
+    /// Used by one edition only, given by its id.
+    Own(String),
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edition {
-    /// Identifies the edition in saved settings, so it must not change.
-    pub id: &'static str,
-    pub name: &'static str,
-    pub short_name: &'static str,
-    pub language: Language,
-    pub licence: &'static str,
+    /// The name of the edition's folder. Saved settings refer to it.
+    pub id: String,
+    pub folder: PathBuf,
+    pub name: String,
+    pub short_name: String,
+    /// A language tag, such as `en` or `grc`.
+    pub language: String,
+    pub licence: String,
     pub source: Source,
-    /// The source's own name for the edition.
-    version: &'static str,
-    numbering: Numbering,
-    /// Chapters where the same number can mean a different verse than elsewhere
-    /// in the numbering.
-    exceptions: &'static [(Book, u16)],
+    numbering: Option<String>,
+    own_chapters: Vec<(Book, Label)>,
 }
 
 impl Edition {
-    #[must_use]
-    pub fn by_id(id: &str) -> Option<&'static Edition> {
-        EDITIONS.iter().find(|edition| edition.id == id)
+    /// Reads the `edition.toml` of the edition in `folder`.
+    ///
+    /// # Errors
+    /// Returns an error if the TOML is invalid, or has missing, unknown or wrong values.
+    pub fn parse(id: &str, folder: &Path, toml: &str) -> Result<Self, toml::de::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "kebab-case", deny_unknown_fields)]
+        struct Description {
+            name: String,
+            short_name: Option<String>,
+            language: String,
+            licence: String,
+            numbering: Option<String>,
+            #[serde(default)]
+            own_chapters: Vec<ChapterName>,
+            source: Option<Source>,
+        }
+        struct ChapterName(Book, Label);
+        impl<'de> Deserialize<'de> for ChapterName {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let name = String::deserialize(deserializer)?;
+                let Reference { book, locator } = name.parse().map_err(de::Error::custom)?;
+                match (locator.labels(), locator.part()) {
+                    ([chapter], None) => Ok(Self(book, *chapter)),
+                    _ => Err(de::Error::custom(format!("{name:?} is not a chapter"))),
+                }
+            }
+        }
+        let description: Description = toml::from_str(toml)?;
+        Ok(Self {
+            id: id.to_owned(),
+            folder: folder.to_owned(),
+            short_name: description
+                .short_name
+                .unwrap_or_else(|| description.name.clone()),
+            name: description.name,
+            language: description.language,
+            licence: description.licence,
+            source: description.source.unwrap_or(Source::Files),
+            numbering: description.numbering,
+            own_chapters: description
+                .own_chapters
+                .into_iter()
+                .map(|ChapterName(book, chapter)| (book, chapter))
+                .collect(),
+        })
     }
 
     #[must_use]
-    pub fn numbering(&self, book: Book, chapter: u16) -> Numbering {
-        if self.exceptions.contains(&(book, chapter)) {
-            Numbering::Own(self.id)
+    pub fn right_to_left(&self) -> bool {
+        let language = self.language.split('-').next().unwrap_or_default();
+        [
+            "ar", "arc", "fa", "hbo", "he", "sam", "syc", "syr", "ur", "yi",
+        ]
+        .contains(&language)
+    }
+
+    /// The numbering in all chapters but those the edition divides differently.
+    #[must_use]
+    pub fn main_numbering(&self) -> Numbering {
+        match &self.numbering {
+            Some(name) => Numbering::Shared(name.clone()),
+            None => Numbering::Own(self.id.clone()),
+        }
+    }
+
+    #[must_use]
+    pub fn numbering(&self, book: Book, chapter: Label) -> Numbering {
+        if self.own_chapters.contains(&(book, chapter)) {
+            Numbering::Own(self.id.clone())
         } else {
-            self.numbering
+            self.main_numbering()
         }
     }
 
     #[must_use]
     pub fn contents(&self) -> Request<Contents> {
-        match self.source {
-            Source::Included => Request::Ready(Contents(
-                INCLUDED
-                    .iter()
-                    .filter(|included| included.id == self.version)
-                    .flat_map(|included| included.books().map(move |book| (included, book)))
-                    .filter_map(|(included, book)| {
-                        let text = included.text(book)?;
-                        let chapters = || text.verses.iter().filter_map(chapter);
-                        Some((book, chapters().min()?..=chapters().max()?))
-                    })
-                    .collect(),
-            )),
-            Source::Sefaria => Request::Ready(Contents(
+        match &self.source {
+            Source::Files => Request::Fetch(Location::Texts(self.folder.clone())),
+            Source::Sefaria { .. } => Request::Ready(Contents(
                 SEFARIA_BOOKS
                     .iter()
-                    .map(|&(book, _, chapters)| (book, 1..=chapters))
+                    .map(|&(book, _, chapters)| (book, numbers(1, chapters)))
                     .collect(),
             )),
-            Source::FreeUseBible => {
-                Request::Fetch(format!("{FREE_USE_BIBLE}/{}/books.json", self.version))
-            }
+            Source::FreeUseBible { id, .. } => Request::Fetch(Location::Url(format!(
+                "{FREE_USE_BIBLE}/{}/books.json",
+                encode(id)
+            ))),
         }
     }
 
-    /// The text of a chapter that the edition's [`Contents`] include.
+    /// Reads what [`Edition::contents`] asked for. Books the program doesn't know
+    /// are left out of a service's list, but are errors in files.
     ///
     /// # Errors
-    /// Returns [`ResponseError::NoText`] if the included chapter or Sefaria book is unavailable.
-    pub fn chapter(&self, book: Book, number: u16) -> Result<Request<Vec<Verse>>, ResponseError> {
+    /// Returns an error if a document is invalid or there are no texts.
+    pub fn parse_contents(&self, documents: &[Document]) -> Result<Contents, ResponseError> {
         match self.source {
-            Source::Included => {
-                let text = INCLUDED
-                    .iter()
-                    .find(|included| included.id == self.version)
-                    .and_then(|included| included.text(book))
-                    .ok_or(ResponseError::NoText)?;
-                let verses: Vec<_> = text
-                    .verses
-                    .into_iter()
-                    .filter(|verse| chapter(verse) == Some(number))
-                    .filter_map(|verse| {
-                        Some(Verse {
-                            label: *verse.locator.labels().last()?,
-                            text: verse.text,
-                        })
-                    })
-                    .collect();
-                if verses.is_empty() {
-                    return Err(ResponseError::NoText);
-                }
-                Ok(Request::Ready(verses))
-            }
-            Source::Sefaria => {
+            Source::Files => contents_of_files(documents),
+            Source::Sefaria { .. } => Err(ResponseError::Unexpected("nothing was asked for")),
+            Source::FreeUseBible { .. } => contents_of_free_use_bible(only(documents)?),
+        }
+    }
+
+    /// Asks for a chapter that the edition's [`Contents`] include.
+    ///
+    /// # Errors
+    /// Returns an error if the service is known not to have the book.
+    pub fn chapter(&self, book: Book, chapter: Label) -> Result<Location, ResponseError> {
+        match &self.source {
+            Source::Files => Ok(Location::File(
+                self.folder.join(format!("{}.txt", book.code())),
+            )),
+            Source::Sefaria { version, language } => {
                 let (_, title, _) = SEFARIA_BOOKS
                     .iter()
                     .find(|(found, ..)| *found == book)
                     .ok_or(ResponseError::NoText)?;
-                let language = match self.language {
-                    Language::Hebrew => "hebrew",
-                    Language::Greek => "greek",
-                    Language::English => "english",
-                };
-                Ok(Request::Fetch(format!(
-                    "https://www.sefaria.org/api/v3/texts/{}.{number}?version={}",
+                Ok(Location::Url(format!(
+                    "https://www.sefaria.org/api/v3/texts/{}.{chapter}?version={}",
                     encode(title),
-                    encode(&format!("{language}|{}", self.version)),
+                    encode(&format!("{language}|{version}")),
                 )))
             }
-            Source::FreeUseBible => Ok(Request::Fetch(format!(
-                "{FREE_USE_BIBLE}/{}/{}/{number}.json",
-                self.version,
+            Source::FreeUseBible { id, .. } => Ok(Location::Url(format!(
+                "{FREE_USE_BIBLE}/{}/{}/{chapter}.json",
+                encode(id),
                 book.code()
             ))),
         }
     }
 
-    /// Reads the response to a request from [`Edition::chapter`].
+    /// Reads what [`Edition::chapter`] asked for.
     ///
     /// # Errors
-    /// Returns an error if the response is invalid, has no verses, or the source is included.
-    pub fn parse_chapter(&self, book: Book, json: &str) -> Result<Vec<Verse>, ResponseError> {
-        let verses = match self.source {
-            Source::Included => return Err(ResponseError::NoText),
-            Source::Sefaria => parse_sefaria(json, self.version)?,
-            Source::FreeUseBible => {
-                let titled = book == Psalms && self.numbering == Numbering::KingJames;
-                parse_free_use_bible(json, titled)?
-            }
+    /// Returns an error if the document is invalid or lacks the chapter.
+    pub fn parse_chapter(
+        &self,
+        book: Book,
+        chapter: Label,
+        documents: &[Document],
+    ) -> Result<Vec<Verse>, ResponseError> {
+        let document = only(documents)?;
+        let verses = match &self.source {
+            Source::Files => verses_of_file(document)?
+                .into_iter()
+                .filter(|(found, _)| *found == chapter)
+                .map(|(_, verse)| verse)
+                .collect(),
+            Source::Sefaria { version, .. } => parse_sefaria(&document.text, version)?,
+            Source::FreeUseBible {
+                separate_psalm_titles,
+                ..
+            } => parse_free_use_bible(&document.text, *separate_psalm_titles && book == Psalms)?,
         };
         if verses.is_empty() {
             return Err(ResponseError::NoText);
@@ -187,60 +250,132 @@ impl Edition {
     }
 }
 
-/// What an edition needs in order to give its contents or a chapter.
+/// What an edition needs in order to give its contents.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request<T> {
     Ready(T),
-    /// The address to fetch. The response is JSON.
-    Fetch(String),
+    Fetch(Location),
 }
 
-fn chapter(verse: &VerseText) -> Option<u16> {
-    match verse.locator.labels() {
-        [Label::Number(chapter, None), _] => Some(*chapter),
-        _ => None,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Location {
+    /// The response is JSON.
+    Url(String),
+    File(PathBuf),
+    /// Every `.txt` file directly in this folder.
+    Texts(PathBuf),
+}
+
+/// A file or response that was asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Document {
+    /// The file's name or the address.
+    pub name: String,
+    pub text: String,
+}
+
+fn only(documents: &[Document]) -> Result<&Document, ResponseError> {
+    match documents {
+        [document] => Ok(document),
+        _ => Err(ResponseError::Unexpected("expected one document")),
     }
 }
 
-/// Which books an edition has, and their chapters.
+/// Which books an edition has, and their chapters in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Contents(HashMap<Book, RangeInclusive<u16>>);
+pub struct Contents(HashMap<Book, Vec<Label>>);
 
 impl Contents {
+    /// Never empty.
     #[must_use]
-    pub fn chapters(&self, book: Book) -> Option<RangeInclusive<u16>> {
-        self.0.get(&book).cloned()
+    pub fn chapters(&self, book: Book) -> Option<&[Label]> {
+        self.0.get(&book).map(Vec::as_slice)
     }
+}
 
-    /// Reads the response to a request from [`Edition::contents`]. Books the program
-    /// doesn't know are left out.
-    ///
-    /// # Errors
-    /// Returns an error if the JSON does not match the expected contents response.
-    pub fn parse(json: &str) -> Result<Self, ResponseError> {
-        #[derive(Deserialize)]
-        struct Response {
-            books: Vec<Entry>,
+fn numbers(first: u16, last: u16) -> Vec<Label> {
+    (first..=last)
+        .map(|number| Label::Number(number, None))
+        .collect()
+}
+
+fn contents_of_files(documents: &[Document]) -> Result<Contents, ResponseError> {
+    let mut books = HashMap::new();
+    for document in documents {
+        let code = document.name.trim_end_matches(".txt");
+        let book = code
+            .parse()
+            .map_err(|_| ResponseError::File(document.name.clone(), FileError::Name))?;
+        let mut chapters = Vec::new();
+        for (chapter, _) in verses_of_file(document)? {
+            if !chapters.contains(&chapter) {
+                chapters.push(chapter);
+            }
         }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Entry {
-            id: String,
-            first_chapter_number: u16,
-            last_chapter_number: u16,
-        }
-        let response: Response = serde_json::from_str(json)?;
-        Ok(Self(
-            response
-                .books
-                .into_iter()
-                .filter_map(|entry| {
-                    let book = entry.id.parse().ok()?;
-                    Some((book, entry.first_chapter_number..=entry.last_chapter_number))
-                })
-                .collect(),
-        ))
+        books.insert(book, chapters);
     }
+    if books.is_empty() {
+        return Err(ResponseError::NoText);
+    }
+    Ok(Contents(books))
+}
+
+/// The verses of a file that holds one book, each with its chapter.
+fn verses_of_file(document: &Document) -> Result<Vec<(Label, Verse)>, ResponseError> {
+    let fail = |error| ResponseError::File(document.name.clone(), error);
+    let mut books = text::parse(&document.text).map_err(|error| fail(FileError::Text(error)))?;
+    let (Some(found), true) = (books.pop(), books.is_empty()) else {
+        return Err(fail(FileError::NotOneBook));
+    };
+    if document.name != format!("{}.txt", found.book.code()) {
+        return Err(fail(FileError::Name));
+    }
+    found
+        .verses
+        .into_iter()
+        .map(
+            |verse| match (verse.locator.labels(), verse.locator.part()) {
+                (&[chapter, label], None) => Ok((
+                    chapter,
+                    Verse {
+                        label,
+                        text: verse.text,
+                    },
+                )),
+                _ => Err(fail(FileError::Locator(verse.locator))),
+            },
+        )
+        .collect()
+}
+
+fn contents_of_free_use_bible(document: &Document) -> Result<Contents, ResponseError> {
+    #[derive(Deserialize)]
+    struct Response {
+        books: Vec<Entry>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Entry {
+        id: String,
+        first_chapter_number: u16,
+        last_chapter_number: u16,
+    }
+    let response: Response = serde_json::from_str(&document.text)?;
+    Ok(Contents(
+        response
+            .books
+            .into_iter()
+            .filter(|entry| {
+                (1..=entry.last_chapter_number).contains(&entry.first_chapter_number)
+                    && entry.last_chapter_number <= MAX_NUMBER
+            })
+            .filter_map(|entry| {
+                let book = entry.id.parse().ok()?;
+                let chapters = numbers(entry.first_chapter_number, entry.last_chapter_number);
+                Some((book, chapters))
+            })
+            .collect(),
+    ))
 }
 
 /// A verse of a chapter. An edition can repeat a number, as Brenton's does where
@@ -255,9 +390,21 @@ pub struct Verse {
 #[derive(Debug)]
 pub enum ResponseError {
     Json(serde_json::Error),
-    /// The response is valid JSON but not what the service documents.
+    /// The response is valid but not what the service documents.
     Unexpected(&'static str),
     NoText,
+    /// A file, by name, and what is wrong with it.
+    File(String, FileError),
+}
+
+#[derive(Debug)]
+pub enum FileError {
+    Text(TextError),
+    NotOneBook,
+    /// The name isn't the code of the book inside.
+    Name,
+    /// Not a chapter and a verse.
+    Locator(Locator),
 }
 
 impl fmt::Display for ResponseError {
@@ -267,7 +414,17 @@ impl fmt::Display for ResponseError {
             ResponseError::Unexpected(what) => {
                 write!(f, "the response could not be read: {what}")
             }
-            ResponseError::NoText => f.write_str("the service has no text for this chapter"),
+            ResponseError::NoText => f.write_str("there is no text"),
+            ResponseError::File(name, error) => match error {
+                FileError::Text(error) => write!(f, "{name}: {error}"),
+                FileError::NotOneBook => write!(f, "{name}: a file must hold one book"),
+                FileError::Name => {
+                    write!(f, "{name}: a file must be named after its book, as GEN.txt")
+                }
+                FileError::Locator(locator) => {
+                    write!(f, "{name}: {locator} is not a chapter and a verse")
+                }
+            },
         }
     }
 }
@@ -541,186 +698,6 @@ fn encode(s: &str) -> String {
 
 const FREE_USE_BIBLE: &str = "https://bible.helloao.org/api";
 
-macro_rules! sefaria {
-    ($id:literal, $name:literal, $short:literal, $language:ident, $licence:literal, $version:literal) => {
-        Edition {
-            id: $id,
-            name: $name,
-            short_name: $short,
-            language: Language::$language,
-            licence: $licence,
-            source: Source::Sefaria,
-            version: $version,
-            numbering: Numbering::Sefaria,
-            exceptions: &[],
-        }
-    };
-}
-
-const SBLGNT: Edition = Edition {
-    id: "sblgnt",
-    name: "SBL Greek New Testament",
-    short_name: "SBLGNT",
-    language: Language::Greek,
-    licence: "CC BY 4.0",
-    // The Free Use Bible API's copy has lost letters and punctuation.
-    source: Source::Included,
-    version: "sblgnt",
-    numbering: Numbering::KingJames,
-    exceptions: &[
-        (Acts, 19),
-        (Corinthians2, 13),
-        (John3, 1),
-        (Revelation, 12),
-        (Revelation, 13),
-    ],
-};
-
-macro_rules! free_use_bible {
-    ($id:literal, $name:literal, $short:literal, $language:ident, $licence:literal, $version:literal,
-     $numbering:ident, $exceptions:expr) => {
-        Edition {
-            id: $id,
-            name: $name,
-            short_name: $short,
-            language: Language::$language,
-            licence: $licence,
-            source: Source::FreeUseBible,
-            version: $version,
-            numbering: Numbering::$numbering,
-            exceptions: $exceptions,
-        }
-    };
-}
-
-pub const EDITIONS: &[Edition] = &[
-    sefaria!(
-        "miqra",
-        "Miqra according to the Masorah",
-        "Miqra",
-        Hebrew,
-        "CC BY-SA",
-        "Miqra according to the Masorah"
-    ),
-    sefaria!(
-        "tanach-taamei",
-        "Tanach with vowels and cantillation",
-        "Tanach",
-        Hebrew,
-        "Public domain",
-        "Tanach with Ta'amei Hamikra"
-    ),
-    sefaria!(
-        "tanach-nikkud",
-        "Tanach with vowels",
-        "Tanach, vowels",
-        Hebrew,
-        "Public domain",
-        "Tanach with Nikkud"
-    ),
-    sefaria!(
-        "tanach-text",
-        "Tanach, letters only",
-        "Tanach, letters",
-        Hebrew,
-        "Public domain",
-        "Tanach with Text Only"
-    ),
-    sefaria!(
-        "jps1917",
-        "JPS 1917",
-        "JPS 1917",
-        English,
-        "Public domain",
-        "The Holy Scriptures: A New Translation (JPS 1917)"
-    ),
-    sefaria!(
-        "jps1985",
-        "JPS 1985",
-        "JPS 1985",
-        English,
-        "CC BY-NC",
-        "Tanakh: The Holy Scriptures, published by JPS"
-    ),
-    sefaria!(
-        "jps-gender-sensitive",
-        "JPS, gender-sensitive edition",
-        "JPS gender-sensitive",
-        English,
-        "CC BY-NC",
-        "THE JPS TANAKH: Gender-Sensitive Edition"
-    ),
-    sefaria!(
-        "koren",
-        "Koren Jerusalem Bible",
-        "Koren",
-        English,
-        "CC BY-NC",
-        "The Koren Jerusalem Bible"
-    ),
-    free_use_bible!(
-        "brenton-greek",
-        "Septuagint (Brenton, Greek)",
-        "Septuagint",
-        Greek,
-        "Public domain",
-        "grc_bre",
-        Brenton,
-        &[]
-    ),
-    free_use_bible!(
-        "brenton-english",
-        "Septuagint (Brenton, English)",
-        "Brenton",
-        English,
-        "Public domain",
-        "eng_bre",
-        Brenton,
-        &[]
-    ),
-    SBLGNT,
-    free_use_bible!(
-        "byzantine",
-        "Byzantine Greek New Testament",
-        "Byzantine",
-        Greek,
-        "Public domain",
-        "grc_byz",
-        KingJames,
-        &[(John, 1), (Corinthians2, 13), (John3, 1), (Revelation, 15)]
-    ),
-    free_use_bible!(
-        "kjv",
-        "King James Version with Apocrypha",
-        "KJV",
-        English,
-        "Public domain",
-        "eng_kja",
-        KingJames,
-        &[]
-    ),
-    free_use_bible!(
-        "web",
-        "World English Bible",
-        "WEB",
-        English,
-        "Public domain",
-        "ENGWEBP",
-        KingJames,
-        &[]
-    ),
-    free_use_bible!(
-        "bsb",
-        "Berean Standard Bible",
-        "BSB",
-        English,
-        "Public domain",
-        "BSB",
-        KingJames,
-        &[]
-    ),
-];
-
 /// Sefaria's title for each book and its number of chapters.
 const SEFARIA_BOOKS: &[(Book, &str, u16)] = &[
     (Genesis, "Genesis", 50),
@@ -767,12 +744,39 @@ const SEFARIA_BOOKS: &[(Book, &str, u16)] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::arrangement::Arrangement;
-    use crate::book::Book::{GreekEsther, Matthew};
-    use std::collections::HashSet;
+    use crate::book::Book::{GreekEsther, John, Matthew};
 
-    fn edition(id: &str) -> &'static Edition {
-        Edition::by_id(id).unwrap()
+    fn edition(toml: &str) -> Edition {
+        let head = "name = 'Test'\nlanguage = 'en'\nlicence = 'none'\n";
+        Edition::parse("test", Path::new("test"), &format!("{head}{toml}")).unwrap()
+    }
+
+    fn sefaria(version: &str) -> Edition {
+        edition(&format!(
+            "[source]\nservice = 'sefaria'\nlanguage = 'english'\nversion = '{version}'"
+        ))
+    }
+
+    fn free_use_bible(rest: &str) -> Edition {
+        edition(&format!(
+            "[source]\nservice = 'free-use-bible'\nid = 'eng_kja'\n{rest}"
+        ))
+    }
+
+    fn document(name: &str, text: &str) -> Document {
+        Document {
+            name: name.to_owned(),
+            text: text.to_owned(),
+        }
+    }
+
+    fn chapter(number: u16) -> Label {
+        Label::Number(number, None)
+    }
+
+    /// Reads a response for a chapter whose number doesn't matter.
+    fn parse(edition: &Edition, book: Book, json: &str) -> Result<Vec<Verse>, ResponseError> {
+        edition.parse_chapter(book, chapter(1), &[document("", json)])
     }
 
     fn number(number: u16, text: &str) -> Verse {
@@ -783,102 +787,42 @@ mod tests {
     }
 
     #[test]
-    fn edition_ids_are_unique() {
-        let ids: HashSet<_> = EDITIONS.iter().map(|edition| edition.id).collect();
-        assert_eq!(ids.len(), EDITIONS.len());
-    }
-
-    #[test]
-    fn sefaria_has_the_whole_tanakh() {
-        let Request::Ready(contents) = edition("miqra").contents() else {
-            panic!("the contents are known");
-        };
-        for entry in Arrangement::Tanakh.entries() {
-            assert!(contents.chapters(entry.books[0]).is_some());
-        }
-        assert_eq!(contents.0.len(), 39);
-        assert_eq!(contents.chapters(Joel), Some(1..=4));
-        assert_eq!(contents.chapters(Matthew), None);
-    }
-
-    #[test]
-    fn addresses_are_encoded() {
-        assert_eq!(
-            edition("jps1917").chapter(Samuel1, 3).unwrap(),
-            Request::Fetch(
-                "https://www.sefaria.org/api/v3/texts/I%20Samuel.3?version=english%7C\
-                 The%20Holy%20Scriptures%3A%20A%20New%20Translation%20%28JPS%201917%29"
-                    .to_owned()
-            )
-        );
-        assert!(edition("jps1917").chapter(Matthew, 1).is_err());
-        assert_eq!(
-            edition("kjv").chapter(Matthew, 5).unwrap(),
-            Request::Fetch("https://bible.helloao.org/api/eng_kja/MAT/5.json".to_owned())
-        );
-    }
-
-    #[test]
-    fn included_texts_need_no_request() {
-        let sblgnt = edition("sblgnt");
-        let Request::Ready(contents) = sblgnt.contents() else {
-            panic!("the contents are included");
-        };
-        assert_eq!(contents.0.len(), 27);
-        assert_eq!(contents.chapters(Matthew), Some(1..=28));
-        let Ok(Request::Ready(verses)) = sblgnt.chapter(John, 1) else {
-            panic!("the text is included");
-        };
-        assert_eq!(verses.len(), 51);
-        assert_eq!(verses[1], number(2, "οὗτος ἦν ἐν ἀρχῇ πρὸς τὸν θεόν."));
-        assert!(sblgnt.chapter(John, 22).is_err());
-        assert!(sblgnt.chapter(Genesis, 1).is_err());
-    }
-
-    #[test]
-    fn chapters_with_their_own_division_are_kept_apart() {
-        let byzantine = edition("byzantine");
-        let kjv = edition("kjv");
-        assert_eq!(byzantine.numbering(John, 2), kjv.numbering(John, 2));
-        assert_ne!(byzantine.numbering(John, 1), kjv.numbering(John, 1));
-        assert_ne!(
-            byzantine.numbering(Corinthians2, 13),
-            edition("sblgnt").numbering(Corinthians2, 13)
-        );
-    }
-
-    #[test]
     fn sefaria_chapters_keep_their_numbers_around_a_missing_verse() {
         let json = r#"{"versions": [
             {"versionTitle": "Another", "text": ["no"]},
             {"versionTitle": "The Koren Jerusalem Bible", "text": ["One", "", "Three"]}
         ]}"#;
         assert_eq!(
-            edition("koren").parse_chapter(Genesis, json).unwrap(),
+            parse(&sefaria("The Koren Jerusalem Bible"), Genesis, json).unwrap(),
             [number(1, "One"), number(3, "Three")]
         );
     }
 
     #[test]
     fn missing_or_malformed_responses_are_errors() {
-        let koren = edition("koren");
-        let parse = |json| koren.parse_chapter(Genesis, json);
+        let koren = sefaria("The Koren Jerusalem Bible");
+        let parse_koren = |json| parse(&koren, Genesis, json);
         assert!(matches!(
-            parse(r#"{"versions": []}"#),
+            parse_koren(r#"{"versions": []}"#),
             Err(ResponseError::NoText)
         ));
         assert!(matches!(
-            parse(r#"{"versions": [{"versionTitle": "The Koren Jerusalem Bible", "text": [""]}]}"#),
+            parse_koren(
+                r#"{"versions": [{"versionTitle": "The Koren Jerusalem Bible", "text": [""]}]}"#
+            ),
             Err(ResponseError::NoText)
         ));
         assert!(matches!(
-            parse(r#"{"error": "no"}"#),
+            parse_koren(r#"{"error": "no"}"#),
             Err(ResponseError::Json(_))
         ));
-        assert!(matches!(parse("<html>"), Err(ResponseError::Json(_))));
+        assert!(matches!(parse_koren("<html>"), Err(ResponseError::Json(_))));
         assert!(matches!(
-            edition("kjv")
-                .parse_chapter(Genesis, r#"{"chapter": {"content": [{"type": "verse"}]}}"#),
+            parse(
+                &free_use_bible(""),
+                Genesis,
+                r#"{"chapter": {"content": [{"type": "verse"}]}}"#
+            ),
             Err(ResponseError::Unexpected(_))
         ));
     }
@@ -933,7 +877,7 @@ mod tests {
                 "He said", {"noteId": 3}, ", ", {"text": "Follow me", "wordsOfJesus": true}, "."]}
         ]}}"#;
         assert_eq!(
-            edition("kjv").parse_chapter(Psalms, json).unwrap(),
+            parse(&free_use_bible(""), Psalms, json).unwrap(),
             [
                 Verse {
                     label: Label::Title,
@@ -957,7 +901,12 @@ mod tests {
                 "¶ I will observe.", {"text": "BETH", "descriptive": true}]}
         ]}}"#;
         assert_eq!(
-            edition("bsb").parse_chapter(Psalms, json).unwrap(),
+            parse(
+                &free_use_bible("separate-psalm-titles = true"),
+                Psalms,
+                json
+            )
+            .unwrap(),
             [
                 Verse {
                     label: Label::Title,
@@ -969,9 +918,7 @@ mod tests {
         );
         // Brenton numbers the titles, so they stay in their verse.
         assert_eq!(
-            edition("brenton-english")
-                .parse_chapter(Psalms, json)
-                .unwrap()[0],
+            parse(&free_use_bible(""), Psalms, json).unwrap()[0],
             number(1, "A Maskil of David.\nThe fool says")
         );
     }
@@ -982,8 +929,106 @@ mod tests {
             {"id": "ESG", "firstChapterNumber": 10, "lastChapterNumber": 16},
             {"id": "XXA", "firstChapterNumber": 1, "lastChapterNumber": 1}
         ]}"#;
-        let contents = Contents::parse(json).unwrap();
+        let contents = free_use_bible("")
+            .parse_contents(&[document("", json)])
+            .unwrap();
         assert_eq!(contents.0.len(), 1);
-        assert_eq!(contents.chapters(GreekEsther), Some(10..=16));
+        assert_eq!(
+            contents.chapters(GreekEsther),
+            Some(numbers(10, 16).as_slice())
+        );
+    }
+
+    #[test]
+    fn mistakes_in_descriptions_are_reported() {
+        let parse = |toml: &str| Edition::parse("test", Path::new("test"), toml);
+        let head = "name = 'Test'\nlanguage = 'en'\nlicence = 'none'\n";
+        assert!(parse(head).is_ok());
+        for wrong in [
+            "licenses = 'x'",
+            "own-chapters = ['GEN 1:2']",
+            "own-chapters = ['Genesis 1']",
+            "[source]\nservice = 'unknown'",
+            "[source]\nservice = 'sefaria'\nversion = 'x'",
+            "[source]\nservice = 'free-use-bible'\nid = 'x'\nlanguage = 'y'",
+        ] {
+            assert!(parse(&format!("{head}{wrong}")).is_err(), "{wrong}");
+        }
+        assert!(parse("name = 'Test'").is_err());
+    }
+
+    #[test]
+    fn hebrew_script_runs_right_to_left() {
+        let with = |language: &str| {
+            let toml = format!("name = 'x'\nlicence = 'x'\nlanguage = '{language}'");
+            Edition::parse("x", Path::new("x"), &toml).unwrap()
+        };
+        assert!(with("hbo").right_to_left());
+        assert!(with("he-IL").right_to_left());
+        assert!(!with("grc").right_to_left());
+    }
+
+    #[test]
+    fn own_chapters_and_unnamed_numberings_match_nothing_else() {
+        let edition = edition("numbering = 'n'\nown-chapters = ['JHN 1']");
+        let shared = Numbering::Shared("n".to_owned());
+        let own = Numbering::Own("test".to_owned());
+        assert_eq!(edition.numbering(John, chapter(2)), shared);
+        assert_eq!(edition.numbering(John, chapter(1)), own);
+        assert_eq!(self::edition("").numbering(John, chapter(2)), own);
+    }
+
+    #[test]
+    fn addresses_are_encoded() {
+        let url = |edition: Edition, book, number| edition.chapter(book, chapter(number));
+        assert_eq!(
+            url(sefaria("A: B (1)"), Samuel1, 3).unwrap(),
+            Location::Url(
+                "https://www.sefaria.org/api/v3/texts/I%20Samuel.3\
+                 ?version=english%7CA%3A%20B%20%281%29"
+                    .to_owned()
+            )
+        );
+        assert!(url(sefaria("x"), Matthew, 1).is_err());
+        assert_eq!(
+            url(free_use_bible(""), Matthew, 5).unwrap(),
+            Location::Url("https://bible.helloao.org/api/eng_kja/MAT/5.json".to_owned())
+        );
+    }
+
+    #[test]
+    fn files_give_chapters_in_their_own_order() {
+        let edition = edition("");
+        let file = document(
+            "ESG.txt",
+            "ESG A:1\tfirst\nESG 1:1\tsecond\nESG 1:1a\tthird\nESG A:2\tlast\n",
+        );
+        let contents = edition.parse_contents(std::slice::from_ref(&file)).unwrap();
+        assert_eq!(
+            contents.chapters(GreekEsther),
+            Some([Label::Letter('A'), chapter(1)].as_slice())
+        );
+        let verses = edition
+            .parse_chapter(GreekEsther, Label::Letter('A'), &[file])
+            .unwrap();
+        assert_eq!(verses, [number(1, "first"), number(2, "last")]);
+    }
+
+    #[test]
+    fn mistakes_in_files_name_the_file() {
+        for (name, text, message) in [
+            ("GEN.txt", "GEN 1:1 x", "GEN.txt: line 1: expected a tab"),
+            ("GEN.txt", "EXO 1:1\tx", "GEN.txt: a file must be named"),
+            ("notes.txt", "", "notes.txt: a file must be named"),
+            ("GEN.txt", "", "GEN.txt: a file must hold one book"),
+            ("GEN.txt", "GEN 1:1!a\tx", "GEN.txt: 1:1!a is not a chapter"),
+            ("GEN.txt", "GEN 1\tx", "GEN.txt: 1 is not a chapter"),
+        ] {
+            let error = edition("")
+                .parse_contents(&[document(name, text)])
+                .unwrap_err()
+                .to_string();
+            assert!(error.starts_with(message), "{error}");
+        }
     }
 }

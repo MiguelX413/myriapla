@@ -1,0 +1,10 @@
+name = "Berean Standard Bible"
+short-name = "BSB"
+language = "en"
+licence = "Public domain"
+numbering = "king-james"
+
+[source]
+service = "free-use-bible"
+id = "BSB"
+separate-psalm-titles = true

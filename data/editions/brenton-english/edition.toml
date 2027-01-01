@@ -1,0 +1,9 @@
+name = "Septuagint (Brenton, English)"
+short-name = "Brenton"
+language = "en"
+licence = "Public domain"
+numbering = "brenton"
+
+[source]
+service = "free-use-bible"
+id = "eng_bre"

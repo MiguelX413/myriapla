@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Convert the published sources of the included texts to data/texts.
+"""Convert the published sources of the included texts to data/editions.
 
 Usage: convert_texts.py DOWNLOADS OUTPUT
 
 DOWNLOADS holds the archives listed in SOURCES. Each is checked against its
 SHA-256 first, so the same archives always give the same output. See
-data/texts/README.md for where they come from and what is changed.
+data/editions/README.md for where they come from and what is changed.
 """
 
 import hashlib

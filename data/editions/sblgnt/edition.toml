@@ -1,0 +1,7 @@
+name = "SBL Greek New Testament"
+short-name = "SBLGNT"
+language = "grc"
+licence = "CC BY 4.0"
+numbering = "king-james"
+# Some verses are joined or split here, which shifts the numbers after them.
+own-chapters = ["ACT 19", "2CO 13", "3JN 1", "REV 12", "REV 13"]

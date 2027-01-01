@@ -1,0 +1,7 @@
+name = "JPS 1917"
+short-name = "JPS 1917"
+language = "en"
+licence = "Public domain"
+numbering = "hebrew"
+# Sefaria joins Numbers 25:19 to 26:1, and has a verse fewer in Nehemiah 7.
+own-chapters = ["NUM 25", "NUM 26", "NEH 7"]

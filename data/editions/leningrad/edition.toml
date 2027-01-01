@@ -1,0 +1,7 @@
+name = "Leningrad Codex"
+short-name = "Leningrad"
+language = "hbo"
+licence = "Public domain"
+numbering = "hebrew"
+# The Ten Commandments and Numbers 25:19 are divided differently in Sefaria's texts.
+own-chapters = ["EXO 20", "NUM 25", "NUM 26", "DEU 5"]

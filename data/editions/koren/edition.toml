@@ -1,0 +1,10 @@
+name = "Koren Jerusalem Bible"
+short-name = "Koren"
+language = "en"
+licence = "CC BY-NC"
+numbering = "hebrew"
+
+[source]
+service = "sefaria"
+version = "The Koren Jerusalem Bible"
+language = "english"

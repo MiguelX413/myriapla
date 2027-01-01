@@ -1,0 +1,11 @@
+name = "Byzantine Greek New Testament"
+short-name = "Byzantine"
+language = "grc"
+licence = "Public domain"
+numbering = "king-james"
+# Some verses are joined or split here, which shifts the numbers after them.
+own-chapters = ["JHN 1", "2CO 13", "3JN 1", "REV 15"]
+
+[source]
+service = "free-use-bible"
+id = "grc_byz"

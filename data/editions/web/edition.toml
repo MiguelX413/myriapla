@@ -1,0 +1,10 @@
+name = "World English Bible"
+short-name = "WEB"
+language = "en"
+licence = "Public domain"
+numbering = "king-james"
+
+[source]
+service = "free-use-bible"
+id = "ENGWEBP"
+separate-psalm-titles = true

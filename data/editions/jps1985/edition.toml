@@ -1,0 +1,10 @@
+name = "JPS 1985"
+short-name = "JPS 1985"
+language = "en"
+licence = "CC BY-NC"
+numbering = "hebrew"
+
+[source]
+service = "sefaria"
+version = "Tanakh: The Holy Scriptures, published by JPS"
+language = "english"

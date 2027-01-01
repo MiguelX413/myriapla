@@ -1,0 +1,9 @@
+name = "Septuagint (Brenton, Greek)"
+short-name = "Septuagint"
+language = "grc"
+licence = "Public domain"
+numbering = "brenton"
+
+[source]
+service = "free-use-bible"
+id = "grc_bre"

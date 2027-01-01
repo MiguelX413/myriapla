@@ -1,0 +1,10 @@
+name = "Miqra according to the Masorah"
+short-name = "Miqra"
+language = "hbo"
+licence = "CC BY-SA"
+numbering = "hebrew"
+
+[source]
+service = "sefaria"
+version = "Miqra according to the Masorah"
+language = "hebrew"

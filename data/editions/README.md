@@ -1,9 +1,11 @@
-# Included texts
+# Included editions
 
-One directory per edition and one file per book. Each line has a reference, a tab
-and the text. `tools/convert_texts.py` makes these files from the sources below.
+One folder per edition. `docs/editions.md` explains the files in them. Editions
+without text files are read from an online service.
 
-| Directory | Text | Source | Licence |
+`tools/convert_texts.py` makes the text files from the sources below.
+
+| Folder | Text | Source | Licence |
 |---|---|---|---|
 | `leningrad` | Leningrad Codex | [Open Scriptures Hebrew Bible](https://github.com/openscriptures/morphhb), commit `db6c5c9` | Public domain |
 | `swete`, `swete-second` | *The Old Testament in Greek*, ed. H. B. Swete | [LXX-Swete-1930](https://github.com/eliranwong/LXX-Swete-1930), commit `1d3efc3`, compiled by Pasquale Amicarelli and Eliran Wong | [GPLv3](swete/LICENSE) |

@@ -1,0 +1,5 @@
+name = "King James Version with Apocrypha"
+short-name = "KJV"
+language = "en"
+licence = "Public domain"
+numbering = "king-james"

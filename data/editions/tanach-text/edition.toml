@@ -1,0 +1,10 @@
+name = "Tanach, letters only"
+short-name = "Tanach, letters"
+language = "hbo"
+licence = "Public domain"
+numbering = "hebrew"
+
+[source]
+service = "sefaria"
+version = "Tanach with Text Only"
+language = "hebrew"

@@ -1,0 +1,10 @@
+name = "JPS, gender-sensitive edition"
+short-name = "JPS gender-sensitive"
+language = "en"
+licence = "CC BY-NC"
+numbering = "hebrew"
+
+[source]
+service = "sefaria"
+version = "THE JPS TANAKH: Gender-Sensitive Edition"
+language = "english"
