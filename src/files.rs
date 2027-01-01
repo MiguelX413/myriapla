@@ -81,9 +81,7 @@ fn read_edition(folder: &Path, description: &Path) -> Result<Edition, String> {
 #[must_use]
 pub fn edition_folders() -> Vec<PathBuf> {
     let mut folders = Vec::new();
-    if cfg!(debug_assertions) {
-        folders.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("data/editions"));
-    } else if let Some(folder) = std::env::current_exe()
+    if let Some(folder) = std::env::current_exe()
         .ok()
         // The program may be started through a link from elsewhere.
         .and_then(|program| program.canonicalize().ok())
@@ -98,12 +96,14 @@ pub fn edition_folders() -> Vec<PathBuf> {
 }
 
 /// Where the editions are, relative to the program's folder: beside it on Windows
-/// or in an unpacked archive, in `share` on Linux, or in a macOS bundle.
+/// or in an unpacked archive, in `share` on Linux, in a macOS bundle, or in the
+/// repository when Cargo runs it.
 fn shipped_editions(program_folder: &Path) -> Option<PathBuf> {
     [
         "editions",
         "../share/myriapla/editions",
         "../Resources/editions",
+        "../../data/editions",
     ]
     .iter()
     .map(|relative| program_folder.join(relative))
