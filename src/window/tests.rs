@@ -19,9 +19,10 @@ impl Platform for Headless {
 fn window(ids: &[&str]) -> MainWindow {
     let screen = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless(screen))).unwrap();
-    let editions = Editions::load(&[Path::new(env!("CARGO_MANIFEST_DIR")).join("data/editions")]);
+    let (editions, versifications) =
+        myriapla::files::load(&[Path::new(env!("CARGO_MANIFEST_DIR")).join("data")]);
     assert_eq!(editions.problems, []);
-    let window = open_with(editions, ids).unwrap();
+    let window = open_with(editions, versifications, ids).unwrap();
     wait(&window);
     window
 }
@@ -70,22 +71,47 @@ fn texts(panel: &PanelView, label: &str) -> Vec<String> {
         .collect()
 }
 
+/// The headings of a row's passages, column after column.
+fn headings(panel: &PanelView, label: &str) -> Vec<String> {
+    let row = panel.rows.iter().find(|row| row.label == label).unwrap();
+    row.cells
+        .iter()
+        .flat_map(|cell| cell.iter().collect::<Vec<_>>())
+        .map(|passage| passage.heading.to_string())
+        .collect()
+}
+
 #[test]
-fn hebrew_and_english_line_up_and_others_stand_apart() {
+fn hebrew_and_english_line_up_despite_their_numbering() {
     let window = window(&["leningrad", "jps1917", "kjv", "sblgnt"]);
     assert!(window.get_choosing_arrangement());
     open_book(&window, "Psalms");
     window.invoke_chapter_chosen(0, 50);
     wait(&window);
-    assert_eq!(titles(&window), ["Psalms 51", "Psalms 51"]);
-    let panels: Vec<_> = window.get_panels().iter().collect();
-    let found = texts(&panels[0], "3");
+    assert_eq!(titles(&window), ["Psalms 51"]);
+    let panel = window.get_panels().row_data(0).unwrap();
+    let found = texts(&panel, "3");
     assert!(found[0].starts_with("חָ"), "{found:?}");
     assert!(found[1].starts_with("Be gracious unto me"), "{found:?}");
-    assert!(texts(&panels[1], "1")[0].starts_with("Have mercy upon me"));
-    assert!(texts(&panels[1], "Title")[0].starts_with("To the chief"));
+    assert!(found[2].starts_with("Have mercy upon me"), "{found:?}");
+    assert_eq!(headings(&panel, "3"), ["", "", "1"]);
+    assert_eq!(headings(&panel, "1–2"), ["", "", "Title"]);
+    assert!(texts(&panel, "1–2")[2].starts_with("To the chief"));
     let notices: Vec<_> = window.get_notices().iter().collect();
-    assert_eq!(notices[0], "Psalms isn't in SBLGNT.");
+    assert_eq!(notices, ["Psalms isn't in SBLGNT."]);
+}
+
+#[test]
+fn a_verse_from_another_chapter_says_so() {
+    let window = window(&["kjv", "jps1917"]);
+    open_book(&window, "Genesis");
+    window.invoke_chapter_chosen(0, 30);
+    wait(&window);
+    let panel = window.get_panels().row_data(0).unwrap();
+    assert_eq!(panel.rows.row_count(), 55);
+    assert_eq!(headings(&panel, "54"), ["", ""]);
+    assert_eq!(headings(&panel, "55"), ["", "32:1"]);
+    assert!(texts(&panel, "55")[1].contains("Laban"));
 }
 
 #[test]
@@ -102,7 +128,7 @@ fn editions_can_be_interlined_from_the_list() {
     let panel = window.get_panels().row_data(0).unwrap();
     assert_eq!(panel.headings.row_count(), 1);
     let cell = panel.rows.row_data(0).unwrap().cells.row_data(0).unwrap();
-    let editions: Vec<_> = cell.iter().map(|passage| passage.edition).collect();
+    let editions: Vec<_> = cell.iter().map(|passage| passage.heading).collect();
     assert_eq!(editions, ["Leningrad", "JPS 1917"]);
     window.invoke_edition_placed(line(&window, "JPS 1917"), 0);
     window.invoke_edition_placed(line(&window, "Leningrad Codex"), 0);

@@ -64,7 +64,8 @@ impl Source {
 
 /// Chapters with the same numbering have verse numbers that mean the same.
 ///
-/// This stands in for versification files until those exist.
+/// A versification file says how a numbering relates to others. Without one,
+/// editions are lined up only with others of the same numbering.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Numbering {
     Shared(String),

@@ -78,6 +78,22 @@ fn read_edition(folder: &Path, description: &Path) -> Result<Edition, String> {
     Edition::parse(id, folder, &toml).map_err(|error| error.to_string())
 }
 
+/// Reads the editions and versification files in [`data_folders`]. Problems with
+/// either are listed with the editions.
+#[must_use]
+pub fn load(data_folders: &[PathBuf]) -> (Editions, Versifications) {
+    let inside = |name| -> Vec<_> {
+        (data_folders.iter())
+            .map(|folder| folder.join(name))
+            .collect()
+    };
+    let mut editions = Editions::load(&inside("editions"));
+    let (versifications, problems) =
+        load_versifications(&inside("versifications"), &editions.editions);
+    editions.problems.extend(problems);
+    (editions, versifications)
+}
+
 /// Reads the versification files in each of these folders and in the folders of the
 /// editions. Files in later folders replace earlier ones. Also returns the files that
 /// can't be used, and why.

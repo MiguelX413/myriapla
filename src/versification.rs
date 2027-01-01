@@ -225,6 +225,44 @@ impl Versification {
         self.lacks.iter().map(|(_, passage)| passage)
     }
 
+    /// The verses of another edition that go with a chapter of this one, wherever the
+    /// other has them. A verse that this edition lacks goes with the verse before it.
+    #[must_use]
+    pub fn matching<'a>(&self, chapter: Label, other: &'a Self) -> Vec<&'a Locator> {
+        // Whether each passage is in the chapter.
+        let mut passages: HashMap<&PassageId, bool> = HashMap::new();
+        for verse in &self.verses {
+            let inside = verse.locator.labels()[0] == chapter;
+            passages.extend(verse.passages.iter().map(|passage| (passage, inside)));
+        }
+        let places: Vec<Option<bool>> = other
+            .verses
+            .iter()
+            .map(|verse| {
+                let found = verse.passages.iter().filter_map(|id| passages.get(id));
+                found.copied().reduce(|a, b| a || b)
+            })
+            .collect();
+        let mut inside = places.iter().flatten().next().copied().unwrap_or(false);
+        let mut found = Vec::new();
+        for (verse, place) in other.verses.iter().zip(places) {
+            inside = place.unwrap_or(inside);
+            if inside {
+                found.push(&verse.locator);
+            }
+        }
+        found
+    }
+
+    /// The passages of a verse. Empty if the file doesn't mention it.
+    #[must_use]
+    pub fn passages(&self, chapter: Label, label: Label) -> &[PassageId] {
+        self.verses
+            .iter()
+            .find(|verse| verse.locator.labels() == [chapter, label])
+            .map_or(&[], |verse| &verse.passages)
+    }
+
     /// Compares the file with the passage lists it refers to.
     ///
     /// Only the home list has to be covered completely. 1 Esdras uses passages of
@@ -588,6 +626,20 @@ mod tests {
             .map(|v| v.locator.to_string())
             .collect();
         assert_eq!(order, ["9:1", "3:1"]);
+    }
+
+    #[test]
+    fn a_chapter_finds_its_verses_in_other_chapters() {
+        let lead = Versification::parse(&file("1:1-2 = 1:1-2\n2:1-2 = 2:1-2")).unwrap();
+        let other = "9:1 = 9:1\n1:1 = 1:1\n1:2 = 9:2\n1:3 covers 1:2, 2:1\n3:1 = 2:2\n3:2 = 9:3";
+        let other = Versification::parse(&file(other)).unwrap();
+        let found = |chapter| {
+            let verses = lead.matching(Label::Number(chapter, None), &other);
+            verses.iter().map(ToString::to_string).collect::<Vec<_>>()
+        };
+        // 9:1, 1:2 and 3:2 are only in the other.
+        assert_eq!(found(1), ["9:1", "1:1", "1:2", "1:3"]);
+        assert_eq!(found(2), ["1:3", "3:1", "3:2"]);
     }
 
     #[test]

@@ -7,13 +7,15 @@ mod ui {
 }
 
 use crate::fetch::{Fetcher, Found};
+use myriapla::align::VerseNumber;
 use myriapla::arrangement::Arrangement;
 use myriapla::files::Editions;
 use myriapla::library::Edition;
 use myriapla::reader::{
-    Chapter, ListItem, Page, Panel, Placement, Reader, Shown, Status, book_list,
+    Chapter, ListItem, Page, Panel, Placement, Reader, Shown, Status, book_list, numbers,
 };
 use myriapla::reference::Label;
+use myriapla::versification::Versifications;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -33,11 +35,18 @@ struct State {
     results: Receiver<Found>,
 }
 
-pub fn open(editions: Editions) -> Result<MainWindow, slint::PlatformError> {
-    open_with(editions, &FIRST_COLUMNS)
+pub fn open(
+    editions: Editions,
+    versifications: Versifications,
+) -> Result<MainWindow, slint::PlatformError> {
+    open_with(editions, versifications, &FIRST_COLUMNS)
 }
 
-fn open_with(editions: Editions, columns: &[&str]) -> Result<MainWindow, slint::PlatformError> {
+fn open_with(
+    editions: Editions,
+    versifications: Versifications,
+    columns: &[&str],
+) -> Result<MainWindow, slint::PlatformError> {
     let window = MainWindow::new()?;
     let (sender, results) = mpsc::channel();
     let weak = window.as_weak();
@@ -52,7 +61,7 @@ fn open_with(editions: Editions, columns: &[&str]) -> Result<MainWindow, slint::
         .collect();
     let arrangement = Arrangement::ALL[0];
     let state = Rc::new(RefCell::new(State {
-        reader: Reader::new(arrangement, columns),
+        reader: Reader::new(arrangement, columns, versifications),
         editions,
         books: book_list(arrangement),
         fetcher,
@@ -203,7 +212,7 @@ impl State {
                         .columns
                         .iter()
                         .flat_map(|column| &column.editions)
-                        .any(|(_, status)| matches!(status, Status::Failed(_)))
+                        .any(|shown| matches!(shown.status, Status::Failed(_)))
                 }),
         );
         window.set_panels(model(
@@ -259,8 +268,7 @@ fn notices(page: &Page) -> Vec<String> {
     }
     if page.panels.len() > 1 {
         notices.push(
-            "Editions whose verses may be numbered differently are shown apart, not lined up."
-                .into(),
+            "Editions whose verses can't be matched in this book yet are shown apart.".into(),
         );
     }
     notices
@@ -290,9 +298,9 @@ fn title(book: &str, chapter: &Chapter, version: Option<&str>, alone: bool) -> S
 
 fn panel_view(name: &str, panel: &Panel) -> PanelView {
     let statuses = || panel.columns.iter().flat_map(|column| &column.editions);
-    let notices = statuses().filter_map(|(edition, status)| match status {
-        Status::Waiting => Some(format!("Fetching {}…", edition.short_name)),
-        Status::Failed(error) => Some(format!("{}: {error}", edition.short_name)),
+    let notices = statuses().filter_map(|shown| match &shown.status {
+        Status::Waiting => Some(format!("Fetching {}…", shown.edition.short_name)),
+        Status::Failed(error) => Some(format!("{}: {error}", shown.edition.short_name)),
         Status::Ready => None,
     });
     let chapter = panel
@@ -316,30 +324,61 @@ fn panel_view(name: &str, panel: &Panel) -> PanelView {
             panel
                 .columns
                 .iter()
-                .map(|column| names(column.editions.iter().map(|(edition, _)| &edition.name))),
+                .map(|column| names(column.editions.iter().map(|shown| &shown.edition.name))),
         ),
         notices: strings(notices),
         rows: model(panel.rows.iter().map(|row| {
-            let mut texts = row.texts.iter();
+            let mut verses = row.verses.iter();
+            let row_number = reference(&panel.numbers(row), panel.chapter.label);
             VerseRow {
-                label: label(row.label).into(),
+                label: row_number.as_str().into(),
                 cells: model(panel.columns.iter().map(|column| {
                     let alone = column.editions.len() == 1;
-                    let passages = column.editions.iter().zip(texts.by_ref());
-                    model(passages.map(|((edition, status), text)| Passage {
-                        edition: if alone {
-                            SharedString::new()
-                        } else {
-                            edition.short_name.as_str().into()
-                        },
-                        text: text.as_deref().unwrap_or_default().into(),
-                        right_to_left: edition.right_to_left(),
-                        // Not while it is on its way.
-                        missing: text.is_none() && *status == Status::Ready,
+                    let passages = column.editions.iter().zip(verses.by_ref());
+                    model(passages.map(|(shown, lines)| {
+                        let number = reference(&numbers(lines), panel.chapter.label);
+                        let mut heading = Vec::new();
+                        if !alone {
+                            heading.push(shown.edition.short_name.as_str());
+                        }
+                        if number != row_number {
+                            heading.push(&number);
+                        }
+                        let texts: Vec<_> = lines.iter().map(|line| line.text.as_str()).collect();
+                        Passage {
+                            heading: heading.join(" ").trim_end().into(),
+                            text: texts.join("\n").into(),
+                            right_to_left: shown.edition.right_to_left(),
+                            // Not while it is on its way.
+                            missing: lines.is_empty() && shown.status == Status::Ready,
+                        }
                     }))
                 })),
             }
         })),
+    }
+}
+
+/// `3`, `1–2`, or `31:55` if it isn't in the chapter that is open.
+fn reference(numbers: &[VerseNumber], chapter: Label) -> String {
+    let show = |number: &VerseNumber| {
+        if number.chapter == chapter {
+            label(number.label)
+        } else {
+            format!("{}:{}", label(number.chapter), label(number.label))
+        }
+    };
+    match numbers {
+        [] => String::new(),
+        [only] => show(only),
+        [first, .., last] => {
+            let plain = |number: &VerseNumber| matches!(number.label, Label::Number(..));
+            if plain(first) && first.chapter == last.chapter {
+                format!("{}–{}", show(first), label(last.label))
+            } else {
+                numbers.iter().map(show).collect::<Vec<_>>().join(", ")
+            }
+        }
     }
 }
 

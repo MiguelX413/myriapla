@@ -32,8 +32,8 @@ id = "grc_byz"
 | `short-name` | Shown where space is short. The same as `name` if left out |
 | `language` | A language tag such as `en`, `grc` or `hbo` |
 | `licence` | The licence of the text |
-| `numbering` | Editions with the same numbering are lined up verse by verse. An edition without one is shown by itself |
-| `own-chapters` | Chapters, by USFM book code, where verse numbers mean something else than in the rest of the numbering. These are shown by themselves. Use the books in the right-hand column [below](#text-files) |
+| `numbering` | Editions with the same numbering are lined up verse by verse. Those with different ones are lined up in books that have [versification files](versification.md). An edition without a numbering or files of its own is shown by itself |
+| `own-chapters` | Chapters, by USFM book code, where verse numbers mean something else than in the rest of the numbering. These are shown by themselves, unless the edition has its own versification file for the book. Use the books in the right-hand column [below](#text-files) |
 | `source` | The online service that has the text. Left out if the text is in the folder |
 
 The numberings in use are `hebrew` for Sefaria's texts of the Tanakh, `king-james`

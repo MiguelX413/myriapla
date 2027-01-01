@@ -102,6 +102,44 @@ fn known_differences_are_matched() {
     }
 }
 
+/// Whichever edition leads, going through its chapters shows all of the others.
+#[test]
+fn no_verse_is_left_out() {
+    let (editions, versifications) = shipped();
+    let check = &|lead: &str, other: &str| {
+        for book in tanakh() {
+            let of = |id| {
+                versifications
+                    .of(editions.by_id(id).unwrap(), book)
+                    .unwrap()
+            };
+            let (lead_file, other_file) = (of(lead), of(other));
+            let mut chapters: Vec<_> = lead_file
+                .verses()
+                .iter()
+                .map(|verse| verse.locator.labels()[0])
+                .collect();
+            chapters.dedup();
+            let shown: HashSet<_> = chapters
+                .iter()
+                .flat_map(|chapter| lead_file.matching(*chapter, other_file))
+                .collect();
+            let all = other_file.verses().len();
+            assert_eq!(shown.len(), all, "{other} {book} beside {lead}");
+        }
+    };
+    std::thread::scope(|scope| {
+        for (lead, other) in [
+            ("kjv", "jps1917"),
+            ("jps1917", "kjv"),
+            ("miqra", "kjv"),
+            ("leningrad", "miqra"),
+        ] {
+            scope.spawn(move || check(lead, other));
+        }
+    });
+}
+
 #[test]
 fn files_that_cannot_be_used_are_reported() {
     let folder = std::env::temp_dir().join(format!("myriapla-{}", std::process::id()));

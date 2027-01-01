@@ -9,10 +9,6 @@ mod window;
 fn main() -> Result<(), slint::PlatformError> {
     use slint::ComponentHandle;
 
-    let folders: Vec<_> = myriapla::files::data_folders()
-        .iter()
-        .map(|folder| folder.join("editions"))
-        .collect();
-    let editions = myriapla::files::Editions::load(&folders);
-    window::open(editions)?.run()
+    let (editions, versifications) = myriapla::files::load(&myriapla::files::data_folders());
+    window::open(editions, versifications)?.run()
 }
