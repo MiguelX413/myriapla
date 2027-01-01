@@ -62,7 +62,8 @@ fn every_text_is_valid_and_complete() {
     let shipped = shipped();
     let expected = [
         ("leningrad", 39, 23213),
-        ("swete", 52, 28558),
+        // 52 files, with Psalm 151 counted apart from Psalms.
+        ("swete", 53, 28558),
         ("swete-second", 4, 725),
         ("sblgnt", 27, 7927),
         ("kjv", 80, 36941),

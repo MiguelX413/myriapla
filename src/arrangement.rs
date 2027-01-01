@@ -11,7 +11,7 @@ use crate::book::Book::{
     Judith, Kings1, Kings2, Lamentations, LetterOfJeremiah, Leviticus, Luke, Maccabees1,
     Maccabees2, Maccabees3, Maccabees4, Malachi, Mark, Matthew, Micah, Nahum, Nehemiah, Numbers,
     Obadiah, Peter1, Peter2, Philemon, Philippians, PrayerOfAzariah, PrayerOfManasseh, Proverbs,
-    Psalms, Revelation, Romans, Ruth, Samuel1, Samuel2, Sirach, SongOfSongs, Susanna,
+    Psalm151, Psalms, Revelation, Romans, Ruth, Samuel1, Samuel2, Sirach, SongOfSongs, Susanna,
     Thessalonians1, Thessalonians2, Timothy1, Timothy2, Titus, Tobit, Wisdom, Zechariah, Zephaniah,
 };
 
@@ -46,6 +46,9 @@ pub enum Contents {
 pub struct Entry {
     pub name: &'static str,
     pub books: &'static [Book],
+    /// Books that this tradition counts as further chapters of the entry, as
+    /// Psalm 151 is the last psalm in Eastern Orthodox Bibles.
+    pub continued_by: &'static [Book],
 }
 
 impl Arrangement {
@@ -109,7 +112,11 @@ impl Arrangement {
         Book::ALL
             .iter()
             .copied()
-            .filter(|book| !entries.iter().any(|entry| entry.books.contains(book)))
+            .filter(|book| {
+                !entries
+                    .iter()
+                    .any(|entry| entry.books.contains(book) || entry.continued_by.contains(book))
+            })
             .collect()
     }
 }
@@ -117,18 +124,23 @@ impl Arrangement {
 /// An entry for each book, under the book's usual name.
 macro_rules! each {
     ($($book:ident),* $(,)?) => {
-        Contents::Entries(&[$(Entry { name: $book.name(), books: &[$book] }),*])
+        Contents::Entries(&[$(book(&[$book])),*])
     };
 }
 
 const fn entry(name: &'static str, books: &'static [Book]) -> Entry {
-    Entry { name, books }
+    Entry {
+        name,
+        books,
+        continued_by: &[],
+    }
 }
 
 const fn book(book: &'static [Book]) -> Entry {
     Entry {
         name: book[0].name(),
         books: book,
+        continued_by: &[],
     }
 }
 
@@ -410,7 +422,11 @@ const EASTERN_ORTHODOX: &[Division] = &[
             division(
                 "Poetical and Wisdom Books",
                 Contents::Entries(&[
-                    book(&[Psalms]),
+                    Entry {
+                        name: "Psalms",
+                        books: &[Psalms],
+                        continued_by: &[Psalm151],
+                    },
                     book(&[Job]),
                     book(&[Proverbs]),
                     book(&[Ecclesiastes]),
@@ -480,6 +496,12 @@ mod tests {
         for &arrangement in Arrangement::ALL {
             let mut books = arrangement.other_books();
             books.extend(arrangement.entries().iter().flat_map(|entry| entry.books));
+            books.extend(
+                arrangement
+                    .entries()
+                    .iter()
+                    .flat_map(|entry| entry.continued_by),
+            );
             assert_eq!(books.len(), Book::ALL.len(), "{arrangement:?}");
             for book in Book::ALL {
                 assert!(books.contains(book), "{arrangement:?} lost {book}");

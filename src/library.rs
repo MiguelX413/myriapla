@@ -9,7 +9,7 @@ use crate::book::Book::{
     self, Amos, Chronicles1, Chronicles2, Daniel, Deuteronomy, Ecclesiastes, Esther, Exodus,
     Ezekiel, Ezra, Genesis, Habakkuk, Haggai, Hosea, Isaiah, Jeremiah, Job, Joel, Jonah, Joshua,
     Judges, Kings1, Kings2, Lamentations, Leviticus, Malachi, Micah, Nahum, Nehemiah, Numbers,
-    Obadiah, Proverbs, Psalms, Ruth, Samuel1, Samuel2, SongOfSongs, Zechariah, Zephaniah,
+    Obadiah, Proverbs, Psalm151, Psalms, Ruth, Samuel1, Samuel2, SongOfSongs, Zechariah, Zephaniah,
 };
 use crate::reference::{Label, Locator, MAX_NUMBER, Reference};
 use crate::text::{self, TextError};
@@ -166,7 +166,7 @@ impl Edition {
     pub fn contents(&self) -> Request<Contents> {
         match &self.source {
             Source::Files => Request::Fetch(Location::Texts(self.folder.clone())),
-            Source::Sefaria { .. } => Request::Ready(Contents(
+            Source::Sefaria { .. } => Request::Ready(Contents::new(
                 SEFARIA_BOOKS
                     .iter()
                     .map(|&(book, _, chapters)| (book, numbers(1, chapters)))
@@ -192,7 +192,7 @@ impl Edition {
         }
     }
 
-    /// Asks for a chapter that the edition's [`Contents`] include.
+    /// Asks for a chapter, as named by [`Contents::stored`].
     ///
     /// # Errors
     /// Returns an error if the service is known not to have the book.
@@ -281,15 +281,52 @@ fn only(documents: &[Document]) -> Result<&Document, ResponseError> {
     }
 }
 
+const PSALM_151: Label = Label::Number(151, None);
+
 /// Which books an edition has, and their chapters in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Contents(HashMap<Book, Vec<Label>>);
+pub struct Contents {
+    books: HashMap<Book, Vec<Label>>,
+    /// Where the edition itself has Psalm 151.
+    psalm_151: Option<(Book, Label)>,
+}
 
 impl Contents {
     /// Never empty.
     #[must_use]
     pub fn chapters(&self, book: Book) -> Option<&[Label]> {
-        self.0.get(&book).map(Vec::as_slice)
+        self.books.get(&book).map(Vec::as_slice)
+    }
+
+    /// The book and chapter to ask the edition for. They differ from the ones
+    /// listed here only for Psalm 151.
+    #[must_use]
+    pub fn stored(&self, book: Book, chapter: Label) -> (Book, Label) {
+        match self.psalm_151 {
+            Some(stored) if (book, chapter) == (Psalm151, PSALM_151) => stored,
+            _ => (book, chapter),
+        }
+    }
+
+    /// Lists Psalm 151 as chapter 151 of its own book, whether the edition has it
+    /// at the end of Psalms or separately with a number of its own.
+    fn new(mut books: HashMap<Book, Vec<Label>>) -> Self {
+        let mut psalm_151 = None;
+        if let Some(psalms) = books.get_mut(&Psalms)
+            && let Some(index) = psalms.iter().position(|chapter| *chapter == PSALM_151)
+        {
+            psalms.remove(index);
+            if psalms.is_empty() {
+                books.remove(&Psalms);
+            }
+            psalm_151 = Some((Psalms, PSALM_151));
+        } else if let Some([chapter]) = books.get(&Psalm151).map(Vec::as_slice) {
+            psalm_151 = Some((Psalm151, *chapter));
+        }
+        if psalm_151.is_some() {
+            books.insert(Psalm151, vec![PSALM_151]);
+        }
+        Self { books, psalm_151 }
     }
 }
 
@@ -317,7 +354,7 @@ fn contents_of_files(documents: &[Document]) -> Result<Contents, ResponseError> 
     if books.is_empty() {
         return Err(ResponseError::NoText);
     }
-    Ok(Contents(books))
+    Ok(Contents::new(books))
 }
 
 /// The verses of a file that holds one book, each with its chapter.
@@ -361,7 +398,7 @@ fn contents_of_free_use_bible(document: &Document) -> Result<Contents, ResponseE
         last_chapter_number: u16,
     }
     let response: Response = serde_json::from_str(&document.text)?;
-    Ok(Contents(
+    Ok(Contents::new(
         response
             .books
             .into_iter()
@@ -932,7 +969,7 @@ mod tests {
         let contents = free_use_bible("")
             .parse_contents(&[document("", json)])
             .unwrap();
-        assert_eq!(contents.0.len(), 1);
+        assert_eq!(contents.books.len(), 1);
         assert_eq!(
             contents.chapters(GreekEsther),
             Some(numbers(10, 16).as_slice())
@@ -1012,6 +1049,28 @@ mod tests {
             .parse_chapter(GreekEsther, Label::Letter('A'), &[file])
             .unwrap();
         assert_eq!(verses, [number(1, "first"), number(2, "last")]);
+    }
+
+    #[test]
+    fn psalm_151_is_listed_alike_however_it_is_stored() {
+        let psalms = document("PSA.txt", "PSA 150:1\tx\nPSA 151:1\ty");
+        let separate = document("PS2.txt", "PS2 1:1\ty");
+        for (files, stored) in [
+            (vec![psalms], (Psalms, PSALM_151)),
+            (
+                vec![document("PSA.txt", "PSA 150:1\tx"), separate],
+                (Psalm151, chapter(1)),
+            ),
+        ] {
+            let contents = edition("").parse_contents(&files).unwrap();
+            assert_eq!(contents.chapters(Psalms), Some([chapter(150)].as_slice()));
+            assert_eq!(contents.chapters(Psalm151), Some([PSALM_151].as_slice()));
+            assert_eq!(contents.stored(Psalm151, PSALM_151), stored);
+            assert_eq!(
+                contents.stored(Psalms, chapter(150)),
+                (Psalms, chapter(150))
+            );
+        }
     }
 
     #[test]

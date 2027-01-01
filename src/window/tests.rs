@@ -126,17 +126,55 @@ fn arrangements_change_the_list_but_not_the_page() {
 }
 
 #[test]
-fn psalm_151_is_the_last_of_the_psalms() {
-    let window = window(&["swete"]);
+fn the_arrangement_decides_whether_psalm_151_is_a_psalm() {
+    let window = window(&["jps1917", "swete"]);
+    let names = |window: &MainWindow| -> Vec<_> {
+        let books = window.get_books();
+        books.iter().map(|line| line.name.to_string()).collect()
+    };
+    for (arrangement, after) in [(0, "Proverbs"), (1, "Proverbs"), (2, "Proverbs")] {
+        window.invoke_arrangement_chosen(arrangement);
+        let names = names(&window);
+        assert_eq!(names.iter().filter(|name| *name == "Psalm 151").count(), 1);
+        open_book(&window, "Psalms");
+        for panel in window.get_panels().iter() {
+            assert_eq!(panel.chapters.row_count(), 150);
+        }
+        window.invoke_chapter_chosen(0, 149);
+        window.invoke_next();
+        wait(&window);
+        let open = usize::try_from(window.get_open_book()).unwrap();
+        assert_eq!(names[open], after);
+        open_book(&window, "Psalm 151");
+        assert_eq!(titles(&window), ["Psalm 151"]);
+    }
+
+    // Still open, it becomes the last psalm.
     window.invoke_arrangement_chosen(3);
-    let books: Vec<_> = window.get_books().iter().collect();
-    let psalms = books.iter().position(|line| line.name == "Psalms").unwrap();
-    assert_eq!(books[psalms + 1].name, "Job");
-    assert!(!books.iter().any(|line| line.name == "Psalm 151"));
-    open_book(&window, "Job");
+    assert_eq!(titles(&window), ["Psalms 151"]);
+    let names = names(&window);
+    assert!(!names.contains(&"Psalm 151".to_owned()));
+    let open = usize::try_from(window.get_open_book()).unwrap();
+    assert_eq!(names[open..open + 2], ["Psalms", "Job"]);
+    let notices: Vec<_> = window.get_notices().iter().collect();
+    assert_eq!(notices, ["Psalms 151 isn't in JPS 1917."]);
+    // Reached from either side, though the leading edition lacks it.
+    window.invoke_previous();
+    wait(&window);
+    assert_eq!(titles(&window), ["Psalms 150", "Psalms 150"]);
+    window.invoke_next();
+    wait(&window);
+    assert_eq!(titles(&window), ["Psalms 151"]);
+    let panel = window.get_panels().row_data(0).unwrap();
+    assert_eq!((panel.chapter, panel.chapters.row_count()), (150, 151));
+    assert!(texts(&panel, "1")[0].starts_with("Οὗτος ὁ ψαλμὸς"));
+    window.invoke_next();
     window.invoke_previous();
     wait(&window);
     assert_eq!(titles(&window), ["Psalms 151"]);
+    // And apart again elsewhere.
+    window.invoke_arrangement_chosen(0);
+    assert_eq!(titles(&window), ["Psalm 151"]);
 }
 
 /// Asks the services for a chapter of every online edition.
@@ -151,7 +189,7 @@ fn online_editions_can_be_read() {
         .map(|edition| edition.id.as_str())
         .collect();
     let window = window(&online);
-    for book in ["Genesis", "John"] {
+    for book in ["Genesis", "Psalm 151", "John"] {
         open_book(&window, book);
         assert!(!window.get_can_retry(), "{book}");
         for panel in window.get_panels().iter() {

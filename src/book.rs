@@ -11,7 +11,8 @@ macro_rules! books {
         /// too much to share one set of references. Variants are in no
         /// tradition's order; see [`crate::arrangement`] for those.
         ///
-        /// Psalm 151 isn't a book but chapter 151 of Psalms, in editions that have it.
+        /// Psalm 151 is separate from Psalms here, however an edition stores it, so
+        /// that an arrangement can make it the last psalm or leave it apart.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Book { $($variant,)* }
 
@@ -88,6 +89,7 @@ books! {
     Esdras1 "1ES" "1 Esdras",
     Esdras2 "2ES" "2 Esdras",
     PrayerOfManasseh "MAN" "Prayer of Manasseh",
+    Psalm151 "PS2" "Psalm 151",
     Matthew "MAT" "Matthew",
     Mark "MRK" "Mark",
     Luke "LUK" "Luke",

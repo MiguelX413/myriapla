@@ -8,6 +8,7 @@ mod ui {
 
 use crate::fetch::{Fetcher, Found};
 use myriapla::arrangement::Arrangement;
+use myriapla::book::Book;
 use myriapla::files::Editions;
 use myriapla::library::Edition;
 use myriapla::reader::{ListItem, Page, Panel, Placement, Reader, Status, book_list};
@@ -248,7 +249,7 @@ fn notices(page: &Page) -> Vec<String> {
     }
     if !page.without.is_empty() {
         let editions = names(page.without.iter().map(|edition| &edition.short_name));
-        notices.push(format!("{} isn't in {editions}.", page.name));
+        notices.push(format!("{} isn't in {editions}.", page_name(page)));
     }
     if page.panels.is_empty() && page.waiting.is_empty() && page.failed.is_empty() {
         notices.push("None of the chosen editions has this. Choose others under Editions.".into());
@@ -260,6 +261,22 @@ fn notices(page: &Page) -> Vec<String> {
         );
     }
     notices
+}
+
+fn page_name(page: &Page) -> String {
+    match page.panels.first() {
+        Some(panel) if page.continued => title(panel),
+        _ => page.name.to_owned(),
+    }
+}
+
+fn title(panel: &Panel) -> String {
+    if panel.name == Book::Psalm151.name() {
+        // Its only chapter is 151 too.
+        panel.name.to_owned()
+    } else {
+        format!("{} {}", panel.name, label(panel.chapter))
+    }
 }
 
 fn panel_view(panel: &Panel) -> PanelView {
@@ -274,7 +291,7 @@ fn panel_view(panel: &Panel) -> PanelView {
         .iter()
         .position(|found| *found == panel.chapter);
     PanelView {
-        title: format!("{} {}", panel.book.name(), label(panel.chapter)).into(),
+        title: title(panel).into(),
         chapter: chapter.map_or(-1, number),
         chapters: strings(panel.chapters.iter().copied().map(label)),
         headings: strings(
