@@ -3,7 +3,17 @@
 //! An arrangement only affects how books are listed. Texts, verse matching and
 //! notes refer to [`Book`] and must work the same under every arrangement.
 
-use crate::book::Book::{self, *};
+use crate::book::Book::{
+    self, Acts, Amos, Baruch, Bel, Chronicles1, Chronicles2, Colossians, Corinthians1,
+    Corinthians2, Daniel, Deuteronomy, Ecclesiastes, Ephesians, Esdras1, Esdras2, Esther, Exodus,
+    Ezekiel, Ezra, Galatians, Genesis, GreekDaniel, GreekEsther, Habakkuk, Haggai, Hebrews, Hosea,
+    Isaiah, James, Jeremiah, Job, Joel, John, John1, John2, John3, Jonah, Joshua, Jude, Judges,
+    Judith, Kings1, Kings2, Lamentations, LetterOfJeremiah, Leviticus, Luke, Maccabees1,
+    Maccabees2, Maccabees3, Maccabees4, Malachi, Mark, Matthew, Micah, Nahum, Nehemiah, Numbers,
+    Obadiah, Peter1, Peter2, Philemon, Philippians, PrayerOfAzariah, PrayerOfManasseh, Proverbs,
+    Psalm151, Psalms, Revelation, Romans, Ruth, Samuel1, Samuel2, Sirach, SongOfSongs, Susanna,
+    Thessalonians1, Thessalonians2, Timothy1, Timothy2, Titus, Tobit, Wisdom, Zechariah, Zephaniah,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Arrangement {
@@ -44,6 +54,7 @@ impl Arrangement {
         Arrangement::EasternOrthodox,
     ];
 
+    #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Arrangement::Tanakh => "Tanakh",
@@ -53,6 +64,7 @@ impl Arrangement {
         }
     }
 
+    #[must_use]
     pub const fn divisions(self) -> &'static [Division] {
         match self {
             Arrangement::Tanakh => TANAKH,
@@ -63,6 +75,7 @@ impl Arrangement {
     }
 
     /// Every entry in reading order.
+    #[must_use]
     pub fn entries(self) -> Vec<&'static Entry> {
         fn collect(divisions: &'static [Division], entries: &mut Vec<&'static Entry>) {
             for division in divisions {
@@ -79,6 +92,7 @@ impl Arrangement {
 
     /// Books this arrangement leaves out. They are listed after it so that every
     /// text stays reachable.
+    #[must_use]
     pub fn other_books(self) -> Vec<Book> {
         let entries = self.entries();
         Book::ALL
@@ -100,7 +114,7 @@ const fn entry(name: &'static str, books: &'static [Book]) -> Entry {
     Entry { name, books }
 }
 
-const fn book(book: &'static [Book; 1]) -> Entry {
+const fn book(book: &'static [Book]) -> Entry {
     Entry {
         name: book[0].name(),
         books: book,

@@ -3,13 +3,19 @@
 //! This module builds addresses and reads responses but doesn't use the network,
 //! so that it also works where requests are made differently, as in a browser.
 
-use crate::book::Book::{self, *};
+use crate::book::Book::{
+    self, Acts, Amos, Chronicles1, Chronicles2, Corinthians2, Daniel, Deuteronomy, Ecclesiastes,
+    Esther, Exodus, Ezekiel, Ezra, Genesis, Habakkuk, Haggai, Hosea, Isaiah, Jeremiah, Job, Joel,
+    John, John3, Jonah, Joshua, Judges, Kings1, Kings2, Lamentations, Leviticus, Malachi, Micah,
+    Nahum, Nehemiah, Numbers, Obadiah, Proverbs, Psalms, Revelation, Ruth, Samuel1, Samuel2,
+    SongOfSongs, Zechariah, Zephaniah,
+};
 use crate::reference::Label;
 use crate::text::{INCLUDED, Language, VerseText};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::fmt;
+use std::fmt::{self, Write};
 use std::ops::RangeInclusive;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -23,6 +29,7 @@ pub enum Source {
 }
 
 impl Source {
+    #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Source::Included => "included",
@@ -67,10 +74,12 @@ pub struct Edition {
 }
 
 impl Edition {
+    #[must_use]
     pub fn by_id(id: &str) -> Option<&'static Edition> {
         EDITIONS.iter().find(|edition| edition.id == id)
     }
 
+    #[must_use]
     pub fn numbering(&self, book: Book, chapter: u16) -> Numbering {
         if self.exceptions.contains(&(book, chapter)) {
             Numbering::Own(self.id)
@@ -79,6 +88,7 @@ impl Edition {
         }
     }
 
+    #[must_use]
     pub fn contents(&self) -> Request<Contents> {
         match self.source {
             Source::Included => Request::Ready(Contents(
@@ -106,6 +116,9 @@ impl Edition {
     }
 
     /// The text of a chapter that the edition's [`Contents`] include.
+    ///
+    /// # Errors
+    /// Returns [`ResponseError::NoText`] if the included chapter or Sefaria book is unavailable.
     pub fn chapter(&self, book: Book, number: u16) -> Result<Request<Vec<Verse>>, ResponseError> {
         match self.source {
             Source::Included => {
@@ -155,6 +168,9 @@ impl Edition {
     }
 
     /// Reads the response to a request from [`Edition::chapter`].
+    ///
+    /// # Errors
+    /// Returns an error if the response is invalid, has no verses, or the source is included.
     pub fn parse_chapter(&self, book: Book, json: &str) -> Result<Vec<Verse>, ResponseError> {
         let verses = match self.source {
             Source::Included => return Err(ResponseError::NoText),
@@ -191,12 +207,16 @@ fn chapter(verse: &VerseText) -> Option<u16> {
 pub struct Contents(HashMap<Book, RangeInclusive<u16>>);
 
 impl Contents {
+    #[must_use]
     pub fn chapters(&self, book: Book) -> Option<RangeInclusive<u16>> {
         self.0.get(&book).cloned()
     }
 
     /// Reads the response to a request from [`Edition::contents`]. Books the program
     /// doesn't know are left out.
+    ///
+    /// # Errors
+    /// Returns an error if the JSON does not match the expected contents response.
     pub fn parse(json: &str) -> Result<Self, ResponseError> {
         #[derive(Deserialize)]
         struct Response {
@@ -430,7 +450,6 @@ fn plain_text(html: &str) -> String {
                     *depth -= 1;
                 }
             }
-            Some(_) => {}
             None if name == "br" => text.push('\n'),
             // "footnote", "footnote-marker" and "endFootnote". Some marks are only
             // raised letters, but a raised Hebrew letter belongs to the word.
@@ -440,7 +459,7 @@ fn plain_text(html: &str) -> String {
             {
                 skipping = Some((name, 0));
             }
-            None => {}
+            Some(_) | None => {}
         }
     }
     if skipping.is_none() {
@@ -514,7 +533,7 @@ fn encode(s: &str) -> String {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
             encoded.push(char::from(byte));
         } else {
-            encoded.push_str(&format!("%{byte:02X}"));
+            let _ = write!(encoded, "%{byte:02X}");
         }
     }
     encoded
@@ -749,6 +768,7 @@ const SEFARIA_BOOKS: &[(Book, &str, u16)] = &[
 mod tests {
     use super::*;
     use crate::arrangement::Arrangement;
+    use crate::book::Book::{GreekEsther, Matthew};
     use std::collections::HashSet;
 
     fn edition(id: &str) -> &'static Edition {

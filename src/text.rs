@@ -53,6 +53,10 @@ pub enum TextErrorKind {
 }
 
 impl IncludedEdition {
+    /// Lists the books in this edition.
+    ///
+    /// # Panics
+    /// Panics while iterating if an included book code is unknown.
     pub fn books(&self) -> impl Iterator<Item = Book> {
         self.books
             .iter()
@@ -60,6 +64,10 @@ impl IncludedEdition {
     }
 
     /// The text of a book, or `None` if the edition doesn't have it.
+    ///
+    /// # Panics
+    /// Panics if the included book text is invalid.
+    #[must_use]
     pub fn text(&self, book: Book) -> Option<BookText> {
         let (_, text) = self.books.iter().find(|(code, _)| *code == book.code())?;
         let mut books = parse(text).expect("included texts are valid");
@@ -71,6 +79,9 @@ impl IncludedEdition {
 /// Reads lines of a reference, a tab and the verse's text.
 ///
 /// Blank lines are ignored. Books are returned in order of first appearance.
+///
+/// # Errors
+/// Returns the line and cause of a missing tab, invalid reference, empty verse, or repeated reference.
 pub fn parse(text: &str) -> Result<Vec<BookText>, TextError> {
     let mut books: Vec<BookText> = Vec::new();
     let mut seen = HashSet::new();

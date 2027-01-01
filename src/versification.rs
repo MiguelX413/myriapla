@@ -84,6 +84,10 @@ pub enum Problem {
 }
 
 impl PassageList {
+    /// Reads a passage list.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid header, range, reference, or repeated passage.
     pub fn parse(text: &str) -> Result<Self, ParseError> {
         let mut lines = Lines::new(text);
         let book = lines.header("passages", "passages BOOK", str::parse::<Book>)?;
@@ -107,20 +111,28 @@ impl PassageList {
         Ok(list)
     }
 
+    #[must_use]
     pub fn book(&self) -> Book {
         self.book
     }
 
+    #[must_use]
     pub fn passages(&self) -> &[Locator] {
         &self.passages
     }
 
+    #[must_use]
     pub fn contains(&self, locator: &Locator) -> bool {
         self.known.contains(locator)
     }
 }
 
 impl Versification {
+    /// Reads an edition's versification.
+    ///
+    /// # Errors
+    /// Returns an error for invalid headers or statements, mismatched ranges,
+    /// or repeated verses or passages.
     pub fn parse(text: &str) -> Result<Self, ParseError> {
         let mut lines = Lines::new(text);
         let name = lines.header("versification", "versification NAME", |name| {
@@ -177,14 +189,17 @@ impl Versification {
         Ok(result)
     }
 
+    #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    #[must_use]
     pub fn book(&self) -> Book {
         self.book
     }
 
+    #[must_use]
     pub fn verses(&self) -> &[Verse] {
         &self.verses
     }
@@ -198,6 +213,7 @@ impl Versification {
     ///
     /// Only the home list has to be covered completely. 1 Esdras uses passages of
     /// 2 Chronicles without having to account for that whole book.
+    #[must_use]
     pub fn check(&self, lists: &HashMap<Book, PassageList>) -> Vec<Problem> {
         let mut problems = Vec::new();
         let mut missing = HashSet::new();

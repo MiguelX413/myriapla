@@ -51,11 +51,13 @@ pub enum ReferenceError {
 
 impl Locator {
     /// The levels from widest to narrowest. Never empty.
+    #[must_use]
     pub fn labels(&self) -> &[Label] {
         &self.labels
     }
 
     /// `a` in `13:6!a`, the first portion of verse 6.
+    #[must_use]
     pub fn part(&self) -> Option<char> {
         self.part
     }
