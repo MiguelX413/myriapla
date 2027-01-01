@@ -11,8 +11,8 @@ macro_rules! books {
         /// too much to share one set of references. Variants are in no
         /// tradition's order; see [`crate::arrangement`] for those.
         ///
-        /// Psalm 151 is separate from Psalms here, however an edition stores it, so
-        /// that an arrangement can make it the last psalm or leave it apart.
+        /// Anything that some tradition counts as a book of its own is one here, such
+        /// as Psalm 151 or Susanna. An arrangement can join them to other books.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Book { $($variant,)* }
 
@@ -74,6 +74,7 @@ books! {
     Tobit "TOB" "Tobit",
     Judith "JDT" "Judith",
     GreekEsther "ESG" "Greek Esther",
+    AdditionsToEsther "ADE" "Additions to Esther",
     Wisdom "WIS" "Wisdom of Solomon",
     Sirach "SIR" "Sirach",
     Baruch "BAR" "Baruch",

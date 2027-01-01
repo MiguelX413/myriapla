@@ -33,7 +33,7 @@ id = "grc_byz"
 | `language` | A language tag such as `en`, `grc` or `hbo` |
 | `licence` | The licence of the text |
 | `numbering` | Editions with the same numbering are lined up verse by verse. An edition without one is shown by itself |
-| `own-chapters` | Chapters, by USFM book code, where verse numbers mean something else than in the rest of the numbering. These are shown by themselves |
+| `own-chapters` | Chapters, by USFM book code, where verse numbers mean something else than in the rest of the numbering. These are shown by themselves. Use the books in the right-hand column [below](#text-files) |
 | `source` | The online service that has the text. Left out if the text is in the folder |
 
 The numberings in use are `hebrew` for Sefaria's texts of the Tanakh, `king-james`
@@ -80,6 +80,16 @@ PSA 51:1	Have mercy upon me, O God
 
 Verses are shown in the order of the file. Besides numbers there are lettered
 verses (`1KI 12:24a`), lettered chapters (`ESG A:1`) and prologues
-(`SIR prologue:1`). Psalm 151 can be a chapter of Psalms (`PSA 151:1`) or a file of
-its own (`PS2 1:1`). Either way, the arrangement of books decides whether it is shown as
-the last psalm. The files are UTF-8.
+(`SIR prologue:1`). The files are UTF-8.
+
+Keep the edition's own division of books. Myriapla knows that these are the same, and
+the arrangement of books decides how they are shown:
+
+| As part of another book | By itself |
+|---|---|
+| `PSA 151` | `PS2` Psalm 151 |
+| `BAR 6` | `LJE` Letter of Jeremiah |
+| `DAN` or `DAG` 13 | `SUS` Susanna |
+| `DAN` or `DAG` 14 | `BEL` Bel and the Dragon |
+| `EZR 11`–`23` | `NEH` Nehemiah |
+| `ESG` without a chapter 1 | `ADE` Additions to Esther |

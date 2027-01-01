@@ -4,15 +4,16 @@
 //! notes refer to [`Book`] and must work the same under every arrangement.
 
 use crate::book::Book::{
-    self, Acts, Amos, Baruch, Bel, Chronicles1, Chronicles2, Colossians, Corinthians1,
-    Corinthians2, Daniel, Deuteronomy, Ecclesiastes, Ephesians, Esdras1, Esdras2, Esther, Exodus,
-    Ezekiel, Ezra, Galatians, Genesis, GreekDaniel, GreekEsther, Habakkuk, Haggai, Hebrews, Hosea,
-    Isaiah, James, Jeremiah, Job, Joel, John, John1, John2, John3, Jonah, Joshua, Jude, Judges,
-    Judith, Kings1, Kings2, Lamentations, LetterOfJeremiah, Leviticus, Luke, Maccabees1,
-    Maccabees2, Maccabees3, Maccabees4, Malachi, Mark, Matthew, Micah, Nahum, Nehemiah, Numbers,
-    Obadiah, Peter1, Peter2, Philemon, Philippians, PrayerOfAzariah, PrayerOfManasseh, Proverbs,
-    Psalm151, Psalms, Revelation, Romans, Ruth, Samuel1, Samuel2, Sirach, SongOfSongs, Susanna,
-    Thessalonians1, Thessalonians2, Timothy1, Timothy2, Titus, Tobit, Wisdom, Zechariah, Zephaniah,
+    self, Acts, AdditionsToEsther, Amos, Baruch, Bel, Chronicles1, Chronicles2, Colossians,
+    Corinthians1, Corinthians2, Daniel, Deuteronomy, Ecclesiastes, Ephesians, Esdras1, Esdras2,
+    Esther, Exodus, Ezekiel, Ezra, Galatians, Genesis, GreekDaniel, GreekEsther, Habakkuk, Haggai,
+    Hebrews, Hosea, Isaiah, James, Jeremiah, Job, Joel, John, John1, John2, John3, Jonah, Joshua,
+    Jude, Judges, Judith, Kings1, Kings2, Lamentations, LetterOfJeremiah, Leviticus, Luke,
+    Maccabees1, Maccabees2, Maccabees3, Maccabees4, Malachi, Mark, Matthew, Micah, Nahum, Nehemiah,
+    Numbers, Obadiah, Peter1, Peter2, Philemon, Philippians, PrayerOfAzariah, PrayerOfManasseh,
+    Proverbs, Psalm151, Psalms, Revelation, Romans, Ruth, Samuel1, Samuel2, Sirach, SongOfSongs,
+    Susanna, Thessalonians1, Thessalonians2, Timothy1, Timothy2, Titus, Tobit, Wisdom, Zechariah,
+    Zephaniah,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -41,14 +42,34 @@ pub enum Contents {
 /// One line in a list of books.
 ///
 /// An entry can stand for several [`Book`]s: a Catholic Daniel includes Susanna,
-/// and "Esther" opens whichever version an edition has.
+/// and "Esther" opens whichever version an edition has. How an edition itself
+/// divides its books makes no difference.
 #[derive(Debug)]
 pub struct Entry {
     pub name: &'static str,
+    /// Versions of the same book, the preferred one first.
     pub books: &'static [Book],
-    /// Books that this tradition counts as further chapters of the entry, as
-    /// Psalm 151 is the last psalm in Eastern Orthodox Bibles.
-    pub continued_by: &'static [Book],
+    /// Books that this tradition counts as part of the entry.
+    pub joined: &'static [Joined],
+}
+
+/// A book that is read as chapters of another, as Susanna is Daniel 13 in Catholic
+/// Bibles.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Joined {
+    pub book: Book,
+    pub place: Place,
+    /// The number its first chapter has there. Without one it goes by its name.
+    pub number: Option<u16>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Before,
+    /// After the chapter with this number.
+    AfterChapter(u16),
+    /// After the last chapter, and after books joined there earlier.
+    End,
 }
 
 impl Arrangement {
@@ -112,12 +133,15 @@ impl Arrangement {
         Book::ALL
             .iter()
             .copied()
-            .filter(|book| {
-                !entries
-                    .iter()
-                    .any(|entry| entry.books.contains(book) || entry.continued_by.contains(book))
-            })
+            .filter(|book| !entries.iter().any(|entry| entry.includes(*book)))
             .collect()
+    }
+}
+
+impl Entry {
+    #[must_use]
+    pub fn includes(&self, book: Book) -> bool {
+        self.books.contains(&book) || self.joined.iter().any(|joined| joined.book == book)
     }
 }
 
@@ -128,11 +152,19 @@ macro_rules! each {
     };
 }
 
+const fn joined(book: Book, place: Place, number: Option<u16>) -> Joined {
+    Joined {
+        book,
+        place,
+        number,
+    }
+}
+
 const fn entry(name: &'static str, books: &'static [Book]) -> Entry {
     Entry {
         name,
         books,
-        continued_by: &[],
+        joined: &[],
     }
 }
 
@@ -140,7 +172,7 @@ const fn book(book: &'static [Book]) -> Entry {
     Entry {
         name: book[0].name(),
         books: book,
-        continued_by: &[],
+        joined: &[],
     }
 }
 
@@ -303,10 +335,10 @@ const PROTESTANT: &[Division] = &[
             book(&[Esdras2]),
             book(&[Tobit]),
             book(&[Judith]),
-            book(&[GreekEsther]),
+            entry("Greek Esther", &[GreekEsther, AdditionsToEsther]),
             book(&[Wisdom]),
             book(&[Sirach]),
-            entry("Baruch", &[Baruch, LetterOfJeremiah]),
+            WHOLE_BARUCH,
             book(&[PrayerOfAzariah]),
             book(&[Susanna]),
             book(&[Bel]),
@@ -318,10 +350,42 @@ const PROTESTANT: &[Division] = &[
     NEW_TESTAMENT,
 ];
 
-const WHOLE_DANIEL: Entry = entry(
-    "Daniel",
-    &[Daniel, GreekDaniel, PrayerOfAzariah, Susanna, Bel],
-);
+const WHOLE_BARUCH: Entry = Entry {
+    name: "Baruch",
+    books: &[Baruch],
+    joined: &[joined(LetterOfJeremiah, Place::End, Some(6))],
+};
+
+/// The Greek versions come first here because they have the whole text that the
+/// tradition reads, if an edition has both.
+const WHOLE_ESTHER: Entry = Entry {
+    name: "Esther",
+    books: &[GreekEsther, Esther],
+    joined: &[joined(AdditionsToEsther, Place::End, None)],
+};
+
+/// The Prayer of Azariah belongs inside chapter 3, where the Greek versions have it.
+const AZARIAH_IN_DANIEL: Joined = joined(PrayerOfAzariah, Place::AfterChapter(3), None);
+
+const CATHOLIC_DANIEL: Entry = Entry {
+    name: "Daniel",
+    books: &[GreekDaniel, Daniel],
+    joined: &[
+        AZARIAH_IN_DANIEL,
+        joined(Susanna, Place::End, Some(13)),
+        joined(Bel, Place::End, Some(14)),
+    ],
+};
+
+const ORTHODOX_DANIEL: Entry = Entry {
+    name: "Daniel",
+    books: &[GreekDaniel, Daniel],
+    joined: &[
+        joined(Susanna, Place::Before, None),
+        AZARIAH_IN_DANIEL,
+        joined(Bel, Place::End, None),
+    ],
+};
 
 /// The order of the New American Bible, Revised Edition.
 const CATHOLIC: &[Division] = &[
@@ -345,7 +409,7 @@ const CATHOLIC: &[Division] = &[
                     book(&[Nehemiah]),
                     book(&[Tobit]),
                     book(&[Judith]),
-                    entry("Esther", &[Esther, GreekEsther]),
+                    WHOLE_ESTHER,
                     book(&[Maccabees1]),
                     book(&[Maccabees2]),
                 ]),
@@ -368,9 +432,9 @@ const CATHOLIC: &[Division] = &[
                     book(&[Isaiah]),
                     book(&[Jeremiah]),
                     book(&[Lamentations]),
-                    entry("Baruch", &[Baruch, LetterOfJeremiah]),
+                    WHOLE_BARUCH,
                     book(&[Ezekiel]),
-                    WHOLE_DANIEL,
+                    CATHOLIC_DANIEL,
                     book(&[Hosea]),
                     book(&[Joel]),
                     book(&[Amos]),
@@ -413,7 +477,7 @@ const EASTERN_ORTHODOX: &[Division] = &[
                     book(&[Nehemiah]),
                     book(&[Tobit]),
                     book(&[Judith]),
-                    entry("Esther", &[GreekEsther, Esther]),
+                    WHOLE_ESTHER,
                     book(&[Maccabees1]),
                     book(&[Maccabees2]),
                     book(&[Maccabees3]),
@@ -425,7 +489,7 @@ const EASTERN_ORTHODOX: &[Division] = &[
                     Entry {
                         name: "Psalms",
                         books: &[Psalms],
-                        continued_by: &[Psalm151],
+                        joined: &[joined(Psalm151, Place::End, Some(151))],
                     },
                     book(&[Job]),
                     book(&[Proverbs]),
@@ -456,10 +520,7 @@ const EASTERN_ORTHODOX: &[Division] = &[
                     book(&[Lamentations]),
                     book(&[LetterOfJeremiah]),
                     book(&[Ezekiel]),
-                    entry(
-                        "Daniel",
-                        &[GreekDaniel, Daniel, PrayerOfAzariah, Susanna, Bel],
-                    ),
+                    ORTHODOX_DANIEL,
                 ]),
             ),
             division("Appendix", each![Maccabees4, PrayerOfManasseh]),
@@ -500,7 +561,7 @@ mod tests {
                 arrangement
                     .entries()
                     .iter()
-                    .flat_map(|entry| entry.continued_by),
+                    .flat_map(|entry| entry.joined.iter().map(|joined| &joined.book)),
             );
             assert_eq!(books.len(), Book::ALL.len(), "{arrangement:?}");
             for book in Book::ALL {
@@ -612,7 +673,7 @@ mod tests {
         );
         assert_eq!(
             entry_named(Arrangement::Protestant, "Greek Esther").books,
-            [GreekEsther]
+            [GreekEsther, AdditionsToEsther]
         );
         for arrangement in [Arrangement::Catholic, Arrangement::EasternOrthodox] {
             let books = entry_named(arrangement, "Esther").books;

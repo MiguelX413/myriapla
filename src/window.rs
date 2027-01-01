@@ -8,10 +8,11 @@ mod ui {
 
 use crate::fetch::{Fetcher, Found};
 use myriapla::arrangement::Arrangement;
-use myriapla::book::Book;
 use myriapla::files::Editions;
 use myriapla::library::Edition;
-use myriapla::reader::{ListItem, Page, Panel, Placement, Reader, Status, book_list};
+use myriapla::reader::{
+    Chapter, ListItem, Page, Panel, Placement, Reader, Shown, Status, book_list,
+};
 use myriapla::reference::Label;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -145,7 +146,7 @@ impl State {
             .panels
             .get(index(panel))
             .and_then(|panel| panel.chapters.get(index(chapter)));
-        if let Some(&chapter) = chosen {
+        if let Some(chapter) = chosen {
             self.reader.go_to(index(panel), chapter);
         }
     }
@@ -205,7 +206,9 @@ impl State {
                         .any(|(_, status)| matches!(status, Status::Failed(_)))
                 }),
         );
-        window.set_panels(model(page.panels.iter().map(panel_view)));
+        window.set_panels(model(
+            page.panels.iter().map(|panel| panel_view(page.name, panel)),
+        ));
         window.set_placements(strings(self.placements()));
         window.set_columns(strings(
             self.reader
@@ -249,7 +252,7 @@ fn notices(page: &Page) -> Vec<String> {
     }
     if !page.without.is_empty() {
         let editions = names(page.without.iter().map(|edition| &edition.short_name));
-        notices.push(format!("{} isn't in {editions}.", page_name(page)));
+        notices.push(format!("{} isn't in {editions}.", passage_name(page)));
     }
     if page.panels.is_empty() && page.waiting.is_empty() && page.failed.is_empty() {
         notices.push("None of the chosen editions has this. Choose others under Editions.".into());
@@ -263,23 +266,29 @@ fn notices(page: &Page) -> Vec<String> {
     notices
 }
 
-fn page_name(page: &Page) -> String {
-    match page.panels.first() {
-        Some(panel) if page.continued => title(panel),
-        _ => page.name.to_owned(),
+/// What to call the open passage when saying that an edition lacks it.
+fn passage_name(page: &Page) -> String {
+    match &page.joined_chapter {
+        Some(chapter) => title(page.name, chapter, None, false),
+        None => page.name.to_owned(),
     }
 }
 
-fn title(panel: &Panel) -> String {
-    if panel.name == Book::Psalm151.name() {
-        // Its only chapter is 151 too.
-        panel.name.to_owned()
-    } else {
-        format!("{} {}", panel.name, label(panel.chapter))
+/// `alone` is for books of one chapter, which go by their name.
+fn title(book: &str, chapter: &Chapter, version: Option<&str>, alone: bool) -> String {
+    let mut title = match &chapter.shown {
+        Shown::Name(name) => name.clone(),
+        Shown::Label(_) if alone => book.to_owned(),
+        Shown::Label(shown) => format!("{book} {}", label(*shown)),
+    };
+    if let Some(version) = version.filter(|version| *version != book) {
+        title.push_str(" – ");
+        title.push_str(version);
     }
+    title
 }
 
-fn panel_view(panel: &Panel) -> PanelView {
+fn panel_view(name: &str, panel: &Panel) -> PanelView {
     let statuses = || panel.columns.iter().flat_map(|column| &column.editions);
     let notices = statuses().filter_map(|(edition, status)| match status {
         Status::Waiting => Some(format!("Fetching {}…", edition.short_name)),
@@ -291,9 +300,18 @@ fn panel_view(panel: &Panel) -> PanelView {
         .iter()
         .position(|found| *found == panel.chapter);
     PanelView {
-        title: title(panel).into(),
+        title: title(
+            name,
+            &panel.chapter,
+            panel.version,
+            panel.chapters.len() == 1,
+        )
+        .into(),
         chapter: chapter.map_or(-1, number),
-        chapters: strings(panel.chapters.iter().copied().map(label)),
+        chapters: strings(panel.chapters.iter().map(|chapter| match &chapter.shown {
+            Shown::Label(shown) => label(*shown),
+            Shown::Name(name) => name.clone(),
+        })),
         headings: strings(
             panel
                 .columns

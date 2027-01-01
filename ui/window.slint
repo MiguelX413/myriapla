@@ -111,7 +111,7 @@ component PanelPage inherits Rectangle {
                 clicked => { root.chapter-chosen(panel.chapter - 1); }
             }
             ComboBox {
-                width: 110px;
+                width: 150px;
                 model: panel.chapters;
                 current-index: panel.chapter;
                 selected => { root.chapter-chosen(self.current-index); }

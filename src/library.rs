@@ -6,10 +6,11 @@
 //! differently, as in a browser.
 
 use crate::book::Book::{
-    self, Amos, Chronicles1, Chronicles2, Daniel, Deuteronomy, Ecclesiastes, Esther, Exodus,
-    Ezekiel, Ezra, Genesis, Habakkuk, Haggai, Hosea, Isaiah, Jeremiah, Job, Joel, Jonah, Joshua,
-    Judges, Kings1, Kings2, Lamentations, Leviticus, Malachi, Micah, Nahum, Nehemiah, Numbers,
-    Obadiah, Proverbs, Psalm151, Psalms, Ruth, Samuel1, Samuel2, SongOfSongs, Zechariah, Zephaniah,
+    self, AdditionsToEsther, Amos, Baruch, Bel, Chronicles1, Chronicles2, Daniel, Deuteronomy,
+    Ecclesiastes, Esther, Exodus, Ezekiel, Ezra, Genesis, GreekDaniel, GreekEsther, Habakkuk,
+    Haggai, Hosea, Isaiah, Jeremiah, Job, Joel, Jonah, Joshua, Judges, Kings1, Kings2,
+    Lamentations, LetterOfJeremiah, Leviticus, Malachi, Micah, Nahum, Nehemiah, Numbers, Obadiah,
+    Proverbs, Psalm151, Psalms, Ruth, Samuel1, Samuel2, SongOfSongs, Susanna, Zechariah, Zephaniah,
 };
 use crate::reference::{Label, Locator, MAX_NUMBER, Reference};
 use crate::text::{self, TextError};
@@ -281,15 +282,29 @@ fn only(documents: &[Document]) -> Result<&Document, ResponseError> {
     }
 }
 
-const PSALM_151: Label = Label::Number(151, None);
-
 /// Which books an edition has, and their chapters in order.
+///
+/// These are the program's books, not the edition's: what an edition joins is listed
+/// apart, so that only the arrangement decides what is shown as one book.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Contents {
     books: HashMap<Book, Vec<Label>>,
-    /// Where the edition itself has Psalm 151.
-    psalm_151: Option<(Book, Label)>,
+    /// Where the edition itself has the chapters that are listed elsewhere.
+    moved: HashMap<(Book, Label), (Book, Label)>,
 }
+
+/// Chapters that some editions count as part of another book: the edition's book, its
+/// first and last chapter there, and the book they are, whose chapters begin with 1.
+const SEPARATED: &[(Book, u16, u16, Book)] = &[
+    (Psalms, 151, 151, Psalm151),
+    (Baruch, 6, 6, LetterOfJeremiah),
+    (Daniel, 13, 13, Susanna),
+    (Daniel, 14, 14, Bel),
+    (GreekDaniel, 13, 13, Susanna),
+    (GreekDaniel, 14, 14, Bel),
+    // The Greek Second Esdras is Ezra and Nehemiah together.
+    (Ezra, 11, 23, Nehemiah),
+];
 
 impl Contents {
     /// Never empty.
@@ -298,35 +313,59 @@ impl Contents {
         self.books.get(&book).map(Vec::as_slice)
     }
 
-    /// The book and chapter to ask the edition for. They differ from the ones
-    /// listed here only for Psalm 151.
+    /// The book and chapter to ask the edition for.
     #[must_use]
     pub fn stored(&self, book: Book, chapter: Label) -> (Book, Label) {
-        match self.psalm_151 {
-            Some(stored) if (book, chapter) == (Psalm151, PSALM_151) => stored,
-            _ => (book, chapter),
-        }
+        self.moved
+            .get(&(book, chapter))
+            .copied()
+            .unwrap_or((book, chapter))
     }
 
-    /// Lists Psalm 151 as chapter 151 of its own book, whether the edition has it
-    /// at the end of Psalms or separately with a number of its own.
     fn new(mut books: HashMap<Book, Vec<Label>>) -> Self {
-        let mut psalm_151 = None;
-        if let Some(psalms) = books.get_mut(&Psalms)
-            && let Some(index) = psalms.iter().position(|chapter| *chapter == PSALM_151)
-        {
-            psalms.remove(index);
-            if psalms.is_empty() {
-                books.remove(&Psalms);
+        let mut moved = HashMap::new();
+        for &(whole, first, last, part) in SEPARATED {
+            // An edition with the book itself means something else by the chapter.
+            if books.contains_key(&part) {
+                continue;
             }
-            psalm_151 = Some((Psalms, PSALM_151));
-        } else if let Some([chapter]) = books.get(&Psalm151).map(Vec::as_slice) {
-            psalm_151 = Some((Psalm151, *chapter));
+            let Some(chapters) = books.get_mut(&whole) else {
+                continue;
+            };
+            let found: Vec<_> = numbers(first, last)
+                .into_iter()
+                .zip(numbers(1, last - first + 1))
+                .filter(|(stored, _)| chapters.contains(stored))
+                .collect();
+            if found.is_empty() {
+                continue;
+            }
+            chapters.retain(|chapter| !found.iter().any(|(stored, _)| stored == chapter));
+            if chapters.is_empty() {
+                books.remove(&whole);
+            }
+            books.insert(part, found.iter().map(|(_, chapter)| *chapter).collect());
+            moved.extend(
+                found
+                    .into_iter()
+                    .map(|(stored, chapter)| ((part, chapter), (whole, stored))),
+            );
         }
-        if psalm_151.is_some() {
-            books.insert(Psalm151, vec![PSALM_151]);
+        // Without a first chapter it isn't the whole Greek book, only the additions
+        // gathered at the end, as in the King James Version.
+        if !books.contains_key(&AdditionsToEsther)
+            && let Some(chapters) = books.get(&GreekEsther)
+            && !chapters.contains(&Label::Number(1, None))
+            && let Some(chapters) = books.remove(&GreekEsther)
+        {
+            moved.extend(
+                chapters
+                    .iter()
+                    .map(|chapter| ((AdditionsToEsther, *chapter), (GreekEsther, *chapter))),
+            );
+            books.insert(AdditionsToEsther, chapters);
         }
-        Self { books, psalm_151 }
+        Self { books, moved }
     }
 }
 
@@ -781,7 +820,7 @@ const SEFARIA_BOOKS: &[(Book, &str, u16)] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::book::Book::{GreekEsther, John, Matthew};
+    use crate::book::Book::{John, Matthew};
 
     fn edition(toml: &str) -> Edition {
         let head = "name = 'Test'\nlanguage = 'en'\nlicence = 'none'\n";
@@ -971,7 +1010,7 @@ mod tests {
             .unwrap();
         assert_eq!(contents.books.len(), 1);
         assert_eq!(
-            contents.chapters(GreekEsther),
+            contents.chapters(AdditionsToEsther),
             Some(numbers(10, 16).as_slice())
         );
     }
@@ -1051,26 +1090,49 @@ mod tests {
         assert_eq!(verses, [number(1, "first"), number(2, "last")]);
     }
 
+    /// The contents of an edition with these chapters.
+    fn stored_as(books: &[(Book, u16, u16)]) -> Contents {
+        let chapters = |&(book, first, last)| (book, numbers(first, last));
+        Contents::new(books.iter().map(chapters).collect())
+    }
+
     #[test]
-    fn psalm_151_is_listed_alike_however_it_is_stored() {
-        let psalms = document("PSA.txt", "PSA 150:1\tx\nPSA 151:1\ty");
-        let separate = document("PS2.txt", "PS2 1:1\ty");
-        for (files, stored) in [
-            (vec![psalms], (Psalms, PSALM_151)),
+    fn joined_books_are_listed_apart() {
+        for (stored, listed, from) in [
+            (vec![(Psalms, 1, 151)], (Psalm151, 1), (Psalms, 151)),
+            (vec![(Baruch, 1, 6)], (LetterOfJeremiah, 1), (Baruch, 6)),
+            (vec![(Daniel, 1, 14)], (Susanna, 1), (Daniel, 13)),
+            (vec![(GreekDaniel, 1, 14)], (Bel, 1), (GreekDaniel, 14)),
+            (vec![(Ezra, 1, 23)], (Nehemiah, 13), (Ezra, 23)),
             (
-                vec![document("PSA.txt", "PSA 150:1\tx"), separate],
-                (Psalm151, chapter(1)),
+                vec![(GreekEsther, 10, 16)],
+                (AdditionsToEsther, 11),
+                (GreekEsther, 11),
+            ),
+            // Already apart
+            (
+                vec![(Psalms, 1, 150), (Psalm151, 1, 1)],
+                (Psalm151, 1),
+                (Psalm151, 1),
             ),
         ] {
-            let contents = edition("").parse_contents(&files).unwrap();
-            assert_eq!(contents.chapters(Psalms), Some([chapter(150)].as_slice()));
-            assert_eq!(contents.chapters(Psalm151), Some([PSALM_151].as_slice()));
-            assert_eq!(contents.stored(Psalm151, PSALM_151), stored);
+            let contents = stored_as(&stored);
+            let (book, number) = listed;
+            assert!(
+                contents
+                    .chapters(book)
+                    .is_some_and(|chapters| chapters.contains(&chapter(number))),
+                "{listed:?}"
+            );
             assert_eq!(
-                contents.stored(Psalms, chapter(150)),
-                (Psalms, chapter(150))
+                contents.stored(book, chapter(number)),
+                (from.0, chapter(from.1))
             );
         }
+        let contents = stored_as(&[(Daniel, 1, 14), (Ezra, 1, 23), (GreekEsther, 1, 10)]);
+        assert_eq!(contents.chapters(Daniel), Some(numbers(1, 12).as_slice()));
+        assert_eq!(contents.chapters(Ezra), Some(numbers(1, 10).as_slice()));
+        assert_eq!(contents.chapters(AdditionsToEsther), None);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //! [`Reader::receive`], and show [`Reader::page`].
 
 use crate::align::{Row, align};
-use crate::arrangement::{self, Arrangement};
+use crate::arrangement::{self, Arrangement, Entry, Joined};
 use crate::book::Book;
 use crate::library::{
     Contents, Document, Edition, Location, Numbering, Request, ResponseError, Verse,
@@ -20,46 +20,50 @@ pub struct ListItem {
     pub name: &'static str,
     /// How many divisions it is inside.
     pub depth: usize,
-    /// What the line opens. Empty for the name of a division.
+    /// What the line opens, in the same way as [`Entry::books`]. Empty for the name
+    /// of a division.
     pub books: &'static [Book],
-    /// Books whose chapters come after those, as in
-    /// [`Entry`](arrangement::Entry::continued_by).
-    pub continued_by: &'static [Book],
+    pub joined: &'static [Joined],
 }
 
-/// Everything in an arrangement, in order, followed by the remaining books.
+impl ListItem {
+    fn heading(name: &'static str, depth: usize) -> Self {
+        Self {
+            name,
+            depth,
+            books: &[],
+            joined: &[],
+        }
+    }
+
+    fn joins(&self, book: Book) -> bool {
+        self.joined.iter().any(|joined| joined.book == book)
+    }
+
+    fn includes(&self, book: Book) -> bool {
+        self.books.contains(&book) || self.joins(book)
+    }
+}
+
+/// Everything in an arrangement, in order, followed by the remaining books. Every
+/// book is included in exactly one line.
 #[must_use]
 pub fn book_list(arrangement: Arrangement) -> Vec<ListItem> {
     fn add(contents: &arrangement::Contents, depth: usize, list: &mut Vec<ListItem>) {
         match contents {
             arrangement::Contents::Divisions(divisions) => {
                 for division in *divisions {
-                    list.push(ListItem {
-                        name: division.name,
-                        depth,
-                        books: &[],
-                        continued_by: &[],
-                    });
+                    list.push(ListItem::heading(division.name, depth));
                     add(&division.contents, depth + 1, list);
                 }
             }
             arrangement::Contents::Entries(entries) => {
-                for entry in *entries {
-                    list.push(ListItem {
-                        name: entry.name,
-                        depth,
-                        books: entry.books,
-                        continued_by: entry.continued_by,
-                    });
-                    if entry.books.len() > 1 {
-                        list.extend(entry.books.chunks(1).map(|book| ListItem {
-                            name: book[0].name(),
-                            depth: depth + 1,
-                            books: book,
-                            continued_by: &[],
-                        }));
-                    }
-                }
+                list.extend(entries.iter().map(|entry: &Entry| ListItem {
+                    name: entry.name,
+                    depth,
+                    books: entry.books,
+                    joined: entry.joined,
+                }));
             }
             arrangement::Contents::Sequence(parts) => {
                 for part in *parts {
@@ -76,12 +80,7 @@ pub fn book_list(arrangement: Arrangement) -> Vec<ListItem> {
     );
     let others = arrangement.other_books();
     if !others.is_empty() {
-        list.push(ListItem {
-            name: "Other books",
-            depth: 0,
-            books: &[],
-            continued_by: &[],
-        });
+        list.push(ListItem::heading("Other books", 0));
         list.extend(
             Book::ALL
                 .chunks(1)
@@ -90,11 +89,27 @@ pub fn book_list(arrangement: Arrangement) -> Vec<ListItem> {
                     name: book[0].name(),
                     depth: 1,
                     books: book,
-                    continued_by: &[],
+                    joined: &[],
                 }),
         );
     }
     list
+}
+
+/// A chapter as the arrangement presents it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chapter {
+    pub book: Book,
+    pub label: Label,
+    pub shown: Shown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// By number, after the entry's name: 13 for Susanna in a Catholic Daniel.
+    Label(Label),
+    /// By a name of its own.
+    Name(String),
 }
 
 #[derive(Clone, Debug)]
@@ -151,7 +166,7 @@ pub struct Reader {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Position {
     First,
-    At(Label),
+    At(Book, Label),
     Last,
 }
 
@@ -159,8 +174,9 @@ enum Position {
 #[derive(Debug)]
 pub struct Page {
     pub name: &'static str,
-    /// Whether the open chapter comes from a book that continues the entry.
-    pub continued: bool,
+    /// The open chapter, if it is from a joined book. Then `without` has the editions
+    /// that lack this chapter, though they may have the rest of the entry.
+    pub joined_chapter: Option<Chapter>,
     /// Side by side, each with its own scrolling. Verses line up only inside a
     /// panel.
     pub panels: Vec<Panel>,
@@ -174,12 +190,11 @@ pub struct Page {
 
 #[derive(Debug)]
 pub struct Panel {
-    pub book: Book,
-    /// What the arrangement calls the book here: Psalm 151 can be in "Psalms".
-    pub name: &'static str,
-    pub chapter: Label,
-    /// Every chapter that can be chosen, in the order of the panel's first edition.
-    pub chapters: Vec<Label>,
+    /// The version of the open book, if the page shows more than one.
+    pub version: Option<&'static str>,
+    pub chapter: Chapter,
+    /// Every chapter that can be chosen. The first panel has those of all editions.
+    pub chapters: Vec<Chapter>,
     pub columns: Vec<Column>,
     /// Each has a text for every edition, column after column.
     pub rows: Vec<Row>,
@@ -232,27 +247,21 @@ impl Reader {
         self.arrangement
     }
 
-    /// Changes how books are listed. What is open stays open.
+    /// Changes how books are listed and joined. What is open stays open.
     pub fn set_arrangement(&mut self, arrangement: Arrangement) {
         let current = self.current();
         self.arrangement = arrangement;
-        let list = book_list(arrangement);
-        let same = list.iter().find(|item| item.books == self.open.books);
-        // Psalm 151 can be part of Psalms in one arrangement and not in another.
-        let holder = current.and_then(|(book, _)| {
-            let holds =
-                |item: &&ListItem| item.books.contains(&book) || item.continued_by.contains(&book);
-            same.filter(holds).or_else(|| {
-                list.iter()
-                    .find(|item| item.continued_by.contains(&book))
-                    .or_else(|| list.iter().find(|item| item.books == [book]))
-            })
-        });
-        if let Some(item) = holder.or(same) {
-            self.open = *item;
+        let book = current
+            .as_ref()
+            .map_or(self.open.books[0], |chapter| chapter.book);
+        if let Some(item) = book_list(arrangement)
+            .into_iter()
+            .find(|item| item.includes(book))
+        {
+            self.open = item;
         }
-        if let Some((_, chapter)) = current {
-            self.chapter = Position::At(chapter);
+        if let Some(chapter) = current {
+            self.chapter = Position::At(chapter.book, chapter.label);
         }
     }
 
@@ -310,22 +319,24 @@ impl Reader {
         }
     }
 
-    /// Goes to a chapter in one panel. In the first panel the others follow;
-    /// another panel moves alone and keeps its distance from then on.
-    pub fn go_to(&mut self, panel: usize, chapter: Label) {
-        if panel == 0 || self.continues(chapter) {
-            self.chapter = Position::At(chapter);
-            return;
-        }
+    /// Goes to one of a panel's [chapters](Panel::chapters). In the first panel the
+    /// others follow; another panel moves alone and keeps its distance from then on.
+    /// Joined books have no distance, so the whole page goes there.
+    pub fn go_to(&mut self, panel: usize, chapter: &Chapter) {
         let places = self.places();
         let panels = panels(&places);
         let (Some(first), Some(place)) = (panels.first(), panels.get(panel)) else {
+            self.chapter = Position::At(chapter.book, chapter.label);
             return;
         };
+        if panel == 0 || self.open.joins(chapter.book) || self.open.joins(first.book) {
+            self.chapter = Position::At(chapter.book, chapter.label);
+            return;
+        }
         let mut offsets = Vec::new();
         for placed in places.iter().filter(|placed| &placed.place == *place) {
             let chapters = self.chapters_of(&placed.edition, place.book);
-            if let Some(index) = chapters.iter().position(|found| *found == chapter) {
+            if let Some(index) = chapters.iter().position(|found| *found == chapter.label) {
                 offsets.push((
                     (placed.edition.main_numbering(), place.book),
                     index.cast_signed() - nearest(chapters, first.chapter).cast_signed(),
@@ -362,67 +373,101 @@ impl Reader {
             .and_then(|current| sequence.iter().position(|found| *found == current))
             .and_then(|index| index.checked_add_signed(step))
             .and_then(|index| sequence.get(index));
-        let Some(&(_, chapter)) = chapter else {
+        let Some(chapter) = chapter else {
             return false;
         };
-        self.chapter = Position::At(chapter);
+        self.chapter = Position::At(chapter.book, chapter.label);
         true
     }
 
-    /// Every chapter of the open entry with its book: those of the leading edition,
-    /// then the continuation from whichever edition has it.
-    fn sequence(&self) -> Vec<(Book, Label)> {
-        let first_with = |books: &'static [Book]| {
-            self.columns
+    /// Every chapter of the open entry: those of the leading edition, with the joined
+    /// books from whichever editions have them.
+    fn sequence(&self) -> Vec<Chapter> {
+        let editions: Vec<_> = self.columns.iter().flatten().map(Arc::as_ref).collect();
+        self.sequence_in(&editions)
+    }
+
+    fn sequence_in(&self, editions: &[&Edition]) -> Vec<Chapter> {
+        let first_with = |books: &[Book]| {
+            editions
                 .iter()
-                .flatten()
                 .find_map(|edition| self.chapters_of_first(edition, books))
         };
-        let continuation = self.open.continued_by.chunks(1).filter_map(first_with);
-        first_with(self.open.books)
+        let mut sequence: Vec<Chapter> = first_with(self.open.books)
             .into_iter()
-            .chain(continuation)
-            .flat_map(|(book, chapters)| chapters.iter().map(move |chapter| (book, *chapter)))
-            .collect()
+            .flat_map(|(book, chapters)| {
+                chapters.iter().map(move |label| Chapter {
+                    book,
+                    label: *label,
+                    shown: Shown::Label(*label),
+                })
+            })
+            .collect();
+        let mut before = 0;
+        for joined in self.open.joined {
+            let Some((book, labels)) = first_with(&[joined.book]) else {
+                continue;
+            };
+            let index = match joined.place {
+                arrangement::Place::Before => before,
+                arrangement::Place::AfterChapter(number) => sequence
+                    .iter()
+                    .position(|chapter| {
+                        self.open.books.contains(&chapter.book)
+                            && chapter.label == Label::Number(number, None)
+                    })
+                    .map_or(sequence.len(), |index| index + 1),
+                arrangement::Place::End => sequence.len(),
+            };
+            if joined.place == arrangement::Place::Before {
+                before += labels.len();
+            }
+            let chapters = labels.iter().zip(0..).map(|(label, nth)| Chapter {
+                book,
+                label: *label,
+                shown: match joined.number {
+                    Some(number) => Shown::Label(Label::Number(number + nth, None)),
+                    None if labels.len() == 1 => Shown::Name(book.name().to_owned()),
+                    None => Shown::Name(format!("{} {label}", book.name())),
+                },
+            });
+            sequence.splice(index..index, chapters);
+        }
+        sequence
     }
 
     /// The open chapter, if it is known yet.
-    fn current(&self) -> Option<(Book, Label)> {
-        let sequence = self.sequence();
-        match self.chapter {
-            Position::First => sequence.first().copied(),
-            Position::Last => sequence.last().copied(),
-            Position::At(chapter) => {
-                let labels: Vec<_> = sequence.iter().map(|(_, label)| *label).collect();
-                sequence.get(nearest(&labels, chapter)).copied()
-            }
-        }
+    fn current(&self) -> Option<Chapter> {
+        let mut sequence = self.sequence();
+        let index = match self.chapter {
+            Position::First => 0,
+            Position::Last => sequence.len().checked_sub(1)?,
+            Position::At(book, label) => sequence
+                .iter()
+                .position(|chapter| (chapter.book, chapter.label) == (book, label))
+                .or_else(|| {
+                    // Another version of the book may lead now.
+                    let (indices, labels): (Vec<_>, Vec<_>) = sequence
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, chapter)| self.open.books.contains(&chapter.book))
+                        .map(|(index, chapter)| (index, chapter.label))
+                        .unzip();
+                    indices.get(nearest(&labels, label)).copied()
+                })
+                .unwrap_or(0),
+        };
+        (index < sequence.len()).then(|| sequence.swap_remove(index))
     }
 
-    /// Whether a chapter of the open entry comes from a book that continues it.
-    fn continues(&self, chapter: Label) -> bool {
-        self.sequence()
-            .iter()
-            .any(|(book, label)| *label == chapter && self.open.continued_by.contains(book))
-    }
-
-    /// The entry before or after the open one. Single books that also belong to a
-    /// larger entry are passed over, since the larger entry includes them.
+    /// The entry before or after the open one.
     fn neighbour(&self, step: isize) -> Option<ListItem> {
         let list = book_list(self.arrangement);
-        let open = list.iter().position(|item| item.books == self.open.books)?;
-        let mut index = open;
+        let mut index = list.iter().position(|item| item.books == self.open.books)?;
         loop {
             index = index.checked_add_signed(step)?;
             let item = list.get(index)?;
-            let inside_entry = list[..index]
-                .iter()
-                .rev()
-                .find(|before| before.depth < item.depth)
-                .is_some_and(|before| !before.books.is_empty());
-            let holds_open = item.books.len() > 1
-                && self.open.books.iter().all(|book| item.books.contains(book));
-            if !item.books.is_empty() && !inside_entry && !holds_open {
+            if !item.books.is_empty() {
                 return Some(*item);
             }
         }
@@ -453,12 +498,12 @@ impl Reader {
     /// The editions that have the open passage, column after column.
     fn places(&self) -> Vec<Placed> {
         let mut places: Vec<Placed> = Vec::new();
-        let Some((current_book, current)) = self.current() else {
+        let Some(current) = self.current() else {
             return places;
         };
-        let continued = self.open.continued_by.contains(&current_book);
-        let open = if continued {
-            std::slice::from_ref(&current_book)
+        let joined = self.open.joins(current.book);
+        let open = if joined {
+            std::slice::from_ref(&current.book)
         } else {
             self.open.books
         };
@@ -473,12 +518,12 @@ impl Reader {
                         place,
                         edition: lead,
                         ..
-                    }) if !continued && key != (lead.main_numbering(), place.book) => {
+                    }) if !joined && key != (lead.main_numbering(), place.book) => {
                         self.offsets.get(&key).copied().unwrap_or(0)
                     }
                     _ => 0,
                 };
-                let index = nearest(chapters, current)
+                let index = nearest(chapters, current.label)
                     .saturating_add_signed(offset)
                     .min(chapters.len() - 1);
                 let chapter = chapters[index];
@@ -520,9 +565,8 @@ impl Reader {
         for edition in self.columns.iter().flatten() {
             match &self.contents[&edition.id] {
                 Loaded::Waiting => return fetches,
-                // Any edition may have the last chapter.
-                Loaded::Ready(_)
-                    if self.chapter == Position::Last && !self.open.continued_by.is_empty() => {}
+                // Any edition may have the joined books.
+                Loaded::Ready(_) if !self.open.joined.is_empty() => {}
                 Loaded::Ready(contents)
                     if (self.open.books.iter()).any(|book| contents.chapters(*book).is_some()) =>
                 {
@@ -594,9 +638,9 @@ impl Reader {
         let places = self.places();
         let mut page = Page {
             name: self.open.name,
-            continued: places
-                .first()
-                .is_some_and(|placed| self.open.continued_by.contains(&placed.place.book)),
+            joined_chapter: self
+                .current()
+                .filter(|chapter| self.open.joins(chapter.book)),
             panels: Vec::new(),
             without: Vec::new(),
             waiting: Vec::new(),
@@ -625,22 +669,26 @@ impl Reader {
     fn panel(&self, place: &Place, places: &[Placed]) -> Panel {
         let mut columns: Vec<(usize, Column)> = Vec::new();
         let mut texts: Vec<&[Verse]> = Vec::new();
-        let continued = self.open.continued_by.contains(&place.book);
         let first_panel = places.first().is_some_and(|first| first.place == *place);
-        let mut chapters = Vec::new();
-        if first_panel {
-            chapters.extend(self.sequence().iter().map(|(_, label)| *label));
-        }
+        let in_panel = places.iter().filter(|placed| placed.place == *place);
+        let chapters = if first_panel {
+            self.sequence()
+        } else {
+            let editions: Vec<_> = in_panel.map(|placed| placed.edition.as_ref()).collect();
+            self.sequence_in(&editions)
+        };
+        let chapter = chapters
+            .iter()
+            .find(|chapter| (chapter.book, chapter.label) == (place.book, place.chapter))
+            .cloned()
+            .unwrap_or(Chapter {
+                book: place.book,
+                label: place.chapter,
+                shown: Shown::Label(place.chapter),
+            });
+        let several = places.iter().any(|placed| placed.place.book != place.book);
         for placed in places.iter().filter(|placed| placed.place == *place) {
             let edition = &placed.edition;
-            if chapters.is_empty() {
-                let books = [self.open.books, self.open.continued_by];
-                chapters = books
-                    .iter()
-                    .filter_map(|books| self.chapters_of_first(edition, books))
-                    .flat_map(|(_, chapters)| chapters.iter().copied())
-                    .collect();
-            }
             let key = (edition.id.clone(), place.book, place.chapter);
             let (verses, status) = match self.chapters.get(&key) {
                 Some(Loaded::Ready(verses)) => (verses.as_slice(), Status::Ready),
@@ -660,13 +708,8 @@ impl Reader {
             }
         }
         Panel {
-            book: place.book,
-            name: if continued {
-                self.open.name
-            } else {
-                place.book.name()
-            },
-            chapter: place.chapter,
+            version: several.then(|| place.book.name()),
+            chapter,
             chapters,
             columns: columns.into_iter().map(|(_, column)| column).collect(),
             rows: align(&texts),
@@ -752,6 +795,26 @@ mod tests {
         Label::Number(number, None)
     }
 
+    /// Goes to a numbered chapter of a panel.
+    fn go_to(reader: &mut Reader, panel: usize, number: u16) {
+        let wanted = Shown::Label(chapter(number));
+        let chapters = reader.page().panels.swap_remove(panel).chapters;
+        let found = chapters.iter().find(|chapter| chapter.shown == wanted);
+        reader.go_to(panel, found.unwrap());
+    }
+
+    /// The chapters of the first panel as they are shown.
+    fn shown(reader: &Reader) -> Vec<String> {
+        reader.page().panels[0].chapters.iter().map(name).collect()
+    }
+
+    fn name(chapter: &Chapter) -> String {
+        match &chapter.shown {
+            Shown::Label(label) => label.to_string(),
+            Shown::Name(name) => name.clone(),
+        }
+    }
+
     fn reader(columns: &[&[&str]]) -> Reader {
         let columns = columns
             .iter()
@@ -791,7 +854,14 @@ mod tests {
                         r#"{"books": [
                             {"id": "GEN", "firstChapterNumber": 1, "lastChapterNumber": 50},
                             {"id": "PSA", "firstChapterNumber": 1, "lastChapterNumber": 150},
+                            {"id": "EST", "firstChapterNumber": 1, "lastChapterNumber": 10},
                             {"id": "ESG", "firstChapterNumber": 10, "lastChapterNumber": 16},
+                            {"id": "DAN", "firstChapterNumber": 1, "lastChapterNumber": 12},
+                            {"id": "S3Y", "firstChapterNumber": 1, "lastChapterNumber": 1},
+                            {"id": "SUS", "firstChapterNumber": 1, "lastChapterNumber": 1},
+                            {"id": "BEL", "firstChapterNumber": 1, "lastChapterNumber": 1},
+                            {"id": "HOS", "firstChapterNumber": 1, "lastChapterNumber": 14},
+                            {"id": "BAR", "firstChapterNumber": 1, "lastChapterNumber": 6},
                             {"id": "JHN", "firstChapterNumber": 1, "lastChapterNumber": 21}]}"#
                     }
                     Target::Chapter { edition, .. } => match edition.source {
@@ -829,7 +899,7 @@ mod tests {
                             .collect()
                     })
                     .collect();
-                (panel.chapter, columns)
+                (panel.chapter.label, columns)
             })
             .collect()
     }
@@ -871,8 +941,8 @@ mod tests {
         let mut reader = reader(&[&["kjv"], &["brenton-greek"], &["brenton-english"]]);
         open(&mut reader, "Psalms");
         load(&mut reader);
-        reader.go_to(0, chapter(51));
-        reader.go_to(1, chapter(50));
+        go_to(&mut reader, 0, 51);
+        go_to(&mut reader, 1, 50);
         load(&mut reader);
         let brenton = vec![vec!["brenton-greek"], vec!["brenton-english"]];
         assert_eq!(
@@ -890,28 +960,82 @@ mod tests {
         );
         open(&mut reader, "Genesis");
         load(&mut reader);
-        assert_eq!(reader.page().panels[1].chapter, chapter(1));
+        assert_eq!(reader.page().panels[1].chapter.label, chapter(1));
     }
 
     #[test]
     fn an_entry_opens_the_version_that_each_edition_has() {
-        let mut reader = reader(&[&["jps1917"], &["brenton-greek"], &["kjv"]]);
+        let mut reader = reader(&[&["jps1917"], &["brenton-greek"]]);
         open(&mut reader, "Esther");
         load(&mut reader);
         let page = reader.page();
-        let books: Vec<_> = page
-            .panels
-            .iter()
-            .map(|panel| (panel.book, panel.chapter))
-            .collect();
-        assert_eq!(
-            books,
-            [
-                (Book::Esther, chapter(1)),
-                (Book::GreekEsther, chapter(1)),
-                (Book::GreekEsther, chapter(10))
-            ]
-        );
+        let versions: Vec<_> = page.panels.iter().map(|panel| panel.version).collect();
+        assert_eq!(versions, [Some("Esther"), Some("Greek Esther")]);
+        reader.place(&edition("jps1917"), Placement::Hidden);
+        assert_eq!(reader.page().panels[0].version, None);
+    }
+
+    #[test]
+    fn the_arrangement_joins_books_that_an_edition_separates() {
+        let mut reader = reader(&[&["jps1917"], &["kjv"]]);
+        let numbers = |first: u16, last: u16| (first..=last).map(|number| number.to_string());
+        let azariah = "Prayer of Azariah and Song of the Three".to_owned();
+
+        open(&mut reader, "Daniel");
+        load(&mut reader);
+        let mut catholic: Vec<_> = numbers(1, 14).collect();
+        catholic.insert(3, azariah.clone());
+        assert_eq!(shown(&reader), catholic);
+        go_to(&mut reader, 0, 13);
+        load(&mut reader);
+        let page = reader.page();
+        assert_eq!(page.panels[0].chapter.book, Book::Susanna);
+        assert_eq!(page.without, [edition("jps1917")]);
+
+        reader.set_arrangement(Arrangement::EasternOrthodox);
+        let mut orthodox = vec!["Susanna".to_owned()];
+        orthodox.extend(numbers(1, 12));
+        orthodox.insert(4, azariah);
+        orthodox.push("Bel and the Dragon".to_owned());
+        assert_eq!(shown(&reader), orthodox);
+        assert_eq!(reader.page().panels[0].chapter.book, Book::Susanna);
+
+        reader.set_arrangement(Arrangement::Protestant);
+        assert_eq!(reader.open().name, "Susanna");
+        open(&mut reader, "Daniel");
+        load(&mut reader);
+        assert_eq!(shown(&reader), numbers(1, 12).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_arrangement_separates_books_that_an_edition_joins() {
+        let mut reader = reader(&[&["kjv"]]);
+        open(&mut reader, "Baruch");
+        load(&mut reader);
+        go_to(&mut reader, 0, 6);
+        load(&mut reader);
+        assert_eq!(reader.page().panels[0].chapter.book, Book::LetterOfJeremiah);
+        reader.set_arrangement(Arrangement::EasternOrthodox);
+        assert_eq!(reader.open().name, "Letter of Jeremiah");
+        assert_eq!(shown(&reader), ["1"]);
+        open(&mut reader, "Baruch");
+        load(&mut reader);
+        assert_eq!(shown(&reader).len(), 5);
+    }
+
+    #[test]
+    fn additions_to_esther_follow_it_or_stand_alone() {
+        let mut reader = reader(&[&["kjv"]]);
+        open(&mut reader, "Esther");
+        load(&mut reader);
+        let chapters = shown(&reader);
+        assert_eq!(chapters.len(), 17);
+        assert_eq!(chapters[9..11], ["10", "Additions to Esther 10"]);
+        reader.set_arrangement(Arrangement::Protestant);
+        assert_eq!(shown(&reader).len(), 10);
+        open(&mut reader, "Greek Esther");
+        load(&mut reader);
+        assert_eq!(shown(&reader).len(), 7);
     }
 
     #[test]
@@ -920,15 +1044,15 @@ mod tests {
         load(&mut reader);
         reader.previous();
         assert_eq!(reader.open().name, "Genesis");
-        reader.go_to(0, chapter(50));
+        go_to(&mut reader, 0, 50);
         reader.next();
         load(&mut reader);
         assert_eq!(reader.open().name, "Exodus");
-        assert_eq!(reader.page().panels[0].chapter, chapter(1));
+        assert_eq!(reader.page().panels[0].chapter.label, chapter(1));
         reader.previous();
         load(&mut reader);
         assert_eq!(reader.open().name, "Genesis");
-        assert_eq!(reader.page().panels[0].chapter, chapter(50));
+        assert_eq!(reader.page().panels[0].chapter.label, chapter(50));
     }
 
     #[test]
@@ -945,7 +1069,7 @@ mod tests {
         ] {
             open(&mut reader, from);
             load(&mut reader);
-            reader.go_to(0, chapter(chapters));
+            go_to(&mut reader, 0, chapters);
             reader.next();
             assert_eq!(reader.open().name, to);
             reader.previous();
@@ -954,25 +1078,27 @@ mod tests {
     }
 
     #[test]
-    fn stepping_passes_over_the_parts_of_an_entry() {
-        let mut reader = reader(&[&["jps1917"]]);
-        open(&mut reader, "Ezekiel");
-        reader.go_to(0, chapter(48));
+    fn stepping_goes_through_joined_books() {
+        let mut reader = reader(&[&["jps1917"], &["kjv"]]);
+        open(&mut reader, "Daniel");
         load(&mut reader);
-        reader.go_to(0, chapter(48));
-        reader.next();
-        assert_eq!(reader.open().books.len(), 5, "the whole of Daniel");
+        for book in [
+            Book::Daniel,
+            Book::Daniel,
+            Book::PrayerOfAzariah,
+            Book::Daniel,
+        ] {
+            reader.next();
+            load(&mut reader);
+            assert_eq!(reader.page().panels[0].chapter.book, book);
+        }
+        open(&mut reader, "Hosea");
         load(&mut reader);
-        reader.go_to(0, chapter(12));
+        reader.previous();
+        load(&mut reader);
+        assert_eq!(reader.page().panels[0].chapter.book, Book::Bel);
         reader.next();
         assert_eq!(reader.open().name, "Hosea");
-        reader.previous();
-        assert_eq!(reader.open().books.len(), 5);
-        open(&mut reader, "Susanna");
-        load(&mut reader);
-        assert!(reader.page().panels.is_empty());
-        reader.previous();
-        assert_eq!(reader.open().name, "Ezekiel");
     }
 
     #[test]
@@ -1031,13 +1157,12 @@ mod tests {
     }
 
     #[test]
-    fn every_arrangement_lists_every_book() {
+    fn every_arrangement_lists_every_book_once() {
         for &arrangement in Arrangement::ALL {
             let list = book_list(arrangement);
             for book in Book::ALL {
-                let lists =
-                    |item: &ListItem| item.books.contains(book) || item.continued_by.contains(book);
-                assert!(list.iter().any(lists), "{arrangement:?} lost {book}");
+                let count = list.iter().filter(|item| item.includes(*book)).count();
+                assert_eq!(count, 1, "{book} in {arrangement:?}");
             }
         }
     }

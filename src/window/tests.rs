@@ -120,7 +120,7 @@ fn arrangements_change_the_list_but_not_the_page() {
         "Old Testament"
     );
     open_book(&window, "Esther");
-    assert_eq!(titles(&window), ["Greek Esther A"]);
+    assert_eq!(titles(&window), ["Esther A"]);
     window.invoke_arrangement_chosen(1);
     assert_eq!(titles(&window), ["Greek Esther A"]);
 }
@@ -177,6 +177,25 @@ fn the_arrangement_decides_whether_psalm_151_is_a_psalm() {
     assert_eq!(titles(&window), ["Psalm 151"]);
 }
 
+#[test]
+fn daniel_is_titled_as_each_tradition_has_it() {
+    let window = window(&["kjv", "swete"]);
+    window.invoke_arrangement_chosen(2);
+    open_book(&window, "Daniel");
+    assert_eq!(titles(&window), ["Daniel 1", "Daniel 1 – Greek Daniel"]);
+    window.invoke_chapter_chosen(0, 13);
+    wait(&window);
+    assert_eq!(titles(&window), ["Daniel 13", "Daniel 13"]);
+    window.invoke_arrangement_chosen(3);
+    assert_eq!(titles(&window), ["Susanna", "Susanna"]);
+    assert_eq!(window.get_panels().row_data(0).unwrap().chapter, 0);
+    window.invoke_arrangement_chosen(1);
+    assert_eq!(titles(&window), ["Susanna", "Susanna"]);
+    for panel in window.get_panels().iter() {
+        assert!(!texts(&panel, "1")[0].is_empty());
+    }
+}
+
 /// Asks the services for a chapter of every online edition.
 #[test]
 #[ignore = "uses the network"]
@@ -189,7 +208,7 @@ fn online_editions_can_be_read() {
         .map(|edition| edition.id.as_str())
         .collect();
     let window = window(&online);
-    for book in ["Genesis", "Psalm 151", "John"] {
+    for book in ["Genesis", "Nehemiah", "Psalm 151", "John"] {
         open_book(&window, book);
         assert!(!window.get_can_retry(), "{book}");
         for panel in window.get_panels().iter() {
