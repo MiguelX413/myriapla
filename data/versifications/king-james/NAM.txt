@@ -1,0 +1,7 @@
+versification king-james
+book NAM
+passages NAM
+1:1-14 = 1:1-14
+1:15 = 2:1
+2:1-13 = 2:2-14
+3:1-19 = 3:1-19

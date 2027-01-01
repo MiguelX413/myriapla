@@ -1,0 +1,4 @@
+versification king-james
+book OBA
+passages OBA
+1:1-21 = 1:1-21

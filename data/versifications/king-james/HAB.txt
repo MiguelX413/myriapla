@@ -1,0 +1,6 @@
+versification king-james
+book HAB
+passages HAB
+1:1-17 = 1:1-17
+2:1-20 = 2:1-20
+3:1-19 = 3:1-19

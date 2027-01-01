@@ -1,0 +1,16 @@
+passages NEH
+1:1-11
+2:1-20
+3:1-38
+4:1-17
+5:1-19
+6:1-19
+7:1-67
+7:67a  # The horses and mules, which many Hebrew manuscripts lack
+7:68-72
+8:1-18
+9:1-37
+10:1-40
+11:1-36
+12:1-47
+13:1-31

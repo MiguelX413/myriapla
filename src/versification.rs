@@ -5,6 +5,7 @@
 //! `docs/versification.md` describes the file formats.
 
 use crate::book::Book;
+use crate::library::{Edition, Numbering};
 use crate::reference::{Label, Locator, ReferenceError};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -44,6 +45,14 @@ pub struct Verse {
     /// Never empty.
     pub passages: Vec<PassageId>,
     line: usize,
+}
+
+/// Every passage list and versification that was found.
+#[derive(Clone, Debug, Default)]
+pub struct Versifications {
+    lists: HashMap<Book, PassageList>,
+    /// An edition's own file goes before that of its numbering.
+    files: HashMap<(Numbering, Book), Versification>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,6 +213,13 @@ impl Versification {
         &self.verses
     }
 
+    /// The book whose passage list this uses. Editions can be lined up if it is the
+    /// same.
+    #[must_use]
+    pub fn home(&self) -> Book {
+        self.home
+    }
+
     /// Passages the file states that the edition doesn't have.
     pub fn lacks(&self) -> impl Iterator<Item = &PassageId> {
         self.lacks.iter().map(|(_, passage)| passage)
@@ -256,6 +272,36 @@ impl Versification {
             }
         }
         problems
+    }
+}
+
+impl Versifications {
+    /// Adds a passage list, in place of any other for the same book.
+    pub fn add_list(&mut self, list: PassageList) {
+        self.lists.insert(list.book(), list);
+    }
+
+    /// Adds the versification of a numbering or a single edition, in place of any
+    /// other that it has for the same book. The passage lists must be there already.
+    ///
+    /// # Errors
+    /// Returns what [`Versification::check`] finds. Then the file isn't used.
+    pub fn add(&mut self, owner: Numbering, file: Versification) -> Result<(), Vec<Problem>> {
+        let problems = file.check(&self.lists);
+        if problems.is_empty() {
+            self.files.insert((owner, file.book()), file);
+            Ok(())
+        } else {
+            Err(problems)
+        }
+    }
+
+    /// What applies to an edition's text of a book, if there is a file for it.
+    #[must_use]
+    pub fn of(&self, edition: &Edition, book: Book) -> Option<&Versification> {
+        self.files
+            .get(&(Numbering::Own(edition.id.clone()), book))
+            .or_else(|| self.files.get(&(edition.main_numbering(), book)))
     }
 }
 

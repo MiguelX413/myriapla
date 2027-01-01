@@ -1,6 +1,8 @@
 //! Finds editions on disk and reads their files.
 
-use crate::library::{Document, Edition};
+use crate::book::Book;
+use crate::library::{Document, Edition, Numbering};
+use crate::versification::{PassageList, Versification, Versifications};
 use directories::ProjectDirs;
 use std::collections::BTreeMap;
 use std::fs;
@@ -76,10 +78,105 @@ fn read_edition(folder: &Path, description: &Path) -> Result<Edition, String> {
     Edition::parse(id, folder, &toml).map_err(|error| error.to_string())
 }
 
-/// The folders to give to [`Editions::load`]: first the one that came with the
-/// program, then the user's own.
+/// Reads the versification files in each of these folders and in the folders of the
+/// editions. Files in later folders replace earlier ones. Also returns the files that
+/// can't be used, and why.
 #[must_use]
-pub fn edition_folders() -> Vec<PathBuf> {
+pub fn load_versifications(
+    folders: &[PathBuf],
+    editions: &[Arc<Edition>],
+) -> (Versifications, Vec<(PathBuf, String)>) {
+    let mut found = Versifications::default();
+    let mut problems = Vec::new();
+    for folder in folders {
+        for (path, text) in book_files(&folder.join("passages"), &mut problems) {
+            match PassageList::parse(&text) {
+                Ok(list) if names_book(&path, list.book()) => found.add_list(list),
+                Ok(list) => problems.push((path, wrong_name(list.book()))),
+                Err(error) => problems.push((path, error.to_string())),
+            }
+        }
+    }
+    let mut add = |folder: &Path, name: &str, owner: &Numbering| {
+        for (path, text) in book_files(folder, &mut problems) {
+            let result = match Versification::parse(&text) {
+                Err(error) => Err(error.to_string()),
+                Ok(file) if file.name() != name => {
+                    Err(format!("expected \"versification {name}\""))
+                }
+                Ok(file) if !names_book(&path, file.book()) => Err(wrong_name(file.book())),
+                Ok(file) => found.add(owner.clone(), file).map_err(|problems| {
+                    let more = problems.len() - 1;
+                    let first = &problems[0];
+                    match more {
+                        0 => first.to_string(),
+                        1 => format!("{first}, and 1 more problem"),
+                        _ => format!("{first}, and {more} more problems"),
+                    }
+                }),
+            };
+            if let Err(error) = result {
+                problems.push((path, error));
+            }
+        }
+    };
+    let mut numberings: Vec<_> = editions
+        .iter()
+        .filter_map(|edition| match edition.main_numbering() {
+            Numbering::Shared(name) => Some(name),
+            Numbering::Own(_) => None,
+        })
+        .collect();
+    numberings.sort();
+    numberings.dedup();
+    for folder in folders {
+        for name in &numberings {
+            add(&folder.join(name), name, &Numbering::Shared(name.clone()));
+        }
+    }
+    for edition in editions {
+        add(
+            &edition.folder.join("versification"),
+            &edition.id,
+            &Numbering::Own(edition.id.clone()),
+        );
+    }
+    (found, problems)
+}
+
+/// The `.txt` files in a folder, in order of name. None if there is no such folder.
+fn book_files(folder: &Path, problems: &mut Vec<(PathBuf, String)>) -> Vec<(PathBuf, String)> {
+    if !folder.is_dir() {
+        return Vec::new();
+    }
+    match read_texts(folder) {
+        Ok(mut documents) => {
+            documents.sort_by(|a, b| a.name.cmp(&b.name));
+            documents
+                .into_iter()
+                .map(|document| (folder.join(document.name), document.text))
+                .collect()
+        }
+        Err(error) => {
+            problems.push((folder.to_owned(), error));
+            Vec::new()
+        }
+    }
+}
+
+fn names_book(path: &Path, book: Book) -> bool {
+    path.file_stem()
+        .is_some_and(|stem| stem == book.to_string().as_str())
+}
+
+fn wrong_name(book: Book) -> String {
+    format!("is about {book}, so it should be named {book}.txt")
+}
+
+/// The folders with the program's data, each with `editions` and `versifications`
+/// in it: first the one that came with the program, then the user's own.
+#[must_use]
+pub fn data_folders() -> Vec<PathBuf> {
     let mut folders = Vec::new();
     if let Some(folder) = std::env::current_exe()
         .ok()
@@ -87,37 +184,27 @@ pub fn edition_folders() -> Vec<PathBuf> {
         .and_then(|program| program.canonicalize().ok())
         .as_deref()
         .and_then(Path::parent)
-        .and_then(shipped_editions)
+        .and_then(shipped_data)
     {
         folders.push(folder);
     }
-    folders.extend(user_editions());
+    folders.extend(user_data());
     folders
 }
 
-/// Where the editions are, relative to the program's folder: beside it on Windows
+/// Where the data is, relative to the program's folder: beside it on Windows
 /// or in an unpacked archive, in `share` on Linux, in a macOS bundle, or in the
 /// repository when Cargo runs it.
-fn shipped_editions(program_folder: &Path) -> Option<PathBuf> {
-    [
-        "editions",
-        "../share/myriapla/editions",
-        "../Resources/editions",
-        "../../data/editions",
-    ]
-    .iter()
-    .map(|relative| program_folder.join(relative))
-    .find(|folder| folder.is_dir())
+fn shipped_data(program_folder: &Path) -> Option<PathBuf> {
+    [".", "../share/myriapla", "../Resources", "../../data"]
+        .iter()
+        .map(|relative| program_folder.join(relative))
+        .find(|folder| folder.join("editions").is_dir())
 }
 
-/// The user's own editions, such as `~/.local/share/myriapla/editions` on Linux.
-#[must_use]
-pub fn user_editions() -> Option<PathBuf> {
-    Some(
-        ProjectDirs::from("", "", "Myriapla")?
-            .data_dir()
-            .join("editions"),
-    )
+/// The user's own data, such as `~/.local/share/myriapla` on Linux.
+fn user_data() -> Option<PathBuf> {
+    Some(ProjectDirs::from("", "", "Myriapla")?.data_dir().to_owned())
 }
 
 /// Reads a text file.

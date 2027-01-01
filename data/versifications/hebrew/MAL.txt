@@ -1,0 +1,6 @@
+versification hebrew
+book MAL
+passages MAL
+1:1-14 = 1:1-14
+2:1-17 = 2:1-17
+3:1-24 = 3:1-24

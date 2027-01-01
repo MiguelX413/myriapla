@@ -1,0 +1,7 @@
+versification hebrew
+book JOL
+passages JOL
+1:1-20 = 1:1-20
+2:1-27 = 2:1-27
+3:1-5 = 3:1-5
+4:1-21 = 4:1-21

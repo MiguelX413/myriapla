@@ -1,0 +1,7 @@
+versification king-james
+book MAL
+passages MAL
+1:1-14 = 1:1-14
+2:1-17 = 2:1-17
+3:1-18 = 3:1-18
+4:1-6 = 3:19-24

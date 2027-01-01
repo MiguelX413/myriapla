@@ -1,0 +1,6 @@
+versification king-james
+book ZEP
+passages ZEP
+1:1-18 = 1:1-18
+2:1-15 = 2:1-15
+3:1-20 = 3:1-20

@@ -1,0 +1,7 @@
+versification hebrew
+book JON
+passages JON
+1:1-16 = 1:1-16
+2:1-11 = 2:1-11
+3:1-10 = 3:1-10
+4:1-11 = 4:1-11

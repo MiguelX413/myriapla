@@ -1,0 +1,5 @@
+versification king-james
+book HAG
+passages HAG
+1:1-15 = 1:1-15
+2:1-23 = 2:1-23
