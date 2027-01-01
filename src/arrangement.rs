@@ -1,0 +1,507 @@
+//! How each tradition divides and orders the books.
+//!
+//! An arrangement only affects how books are listed. Texts, verse matching and
+//! notes refer to [`Book`] and must work the same under every arrangement.
+
+use crate::book::Book::{self, *};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Arrangement {
+    Tanakh,
+    Protestant,
+    Catholic,
+    EasternOrthodox,
+}
+
+/// A named group of books, possibly divided further.
+#[derive(Debug)]
+pub struct Division {
+    pub name: &'static str,
+    pub contents: Contents,
+}
+
+#[derive(Debug)]
+pub enum Contents {
+    Divisions(&'static [Division]),
+    Entries(&'static [Entry]),
+}
+
+/// One line in a list of books.
+///
+/// An entry can stand for several [`Book`]s: a Catholic Daniel includes Susanna,
+/// and "Esther" opens whichever version an edition has.
+#[derive(Debug)]
+pub struct Entry {
+    pub name: &'static str,
+    pub books: &'static [Book],
+}
+
+impl Arrangement {
+    pub const ALL: &[Arrangement] = &[
+        Arrangement::Tanakh,
+        Arrangement::Protestant,
+        Arrangement::Catholic,
+        Arrangement::EasternOrthodox,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Arrangement::Tanakh => "Tanakh",
+            Arrangement::Protestant => "Protestant",
+            Arrangement::Catholic => "Catholic",
+            Arrangement::EasternOrthodox => "Eastern Orthodox",
+        }
+    }
+
+    pub const fn divisions(self) -> &'static [Division] {
+        match self {
+            Arrangement::Tanakh => TANAKH,
+            Arrangement::Protestant => PROTESTANT,
+            Arrangement::Catholic => CATHOLIC,
+            Arrangement::EasternOrthodox => EASTERN_ORTHODOX,
+        }
+    }
+
+    /// Every entry in reading order.
+    pub fn entries(self) -> Vec<&'static Entry> {
+        fn collect(divisions: &'static [Division], entries: &mut Vec<&'static Entry>) {
+            for division in divisions {
+                match division.contents {
+                    Contents::Divisions(inner) => collect(inner, entries),
+                    Contents::Entries(inner) => entries.extend(inner),
+                }
+            }
+        }
+        let mut entries = Vec::new();
+        collect(self.divisions(), &mut entries);
+        entries
+    }
+
+    /// Books this arrangement leaves out. They are listed after it so that every
+    /// text stays reachable.
+    pub fn other_books(self) -> Vec<Book> {
+        let entries = self.entries();
+        Book::ALL
+            .iter()
+            .copied()
+            .filter(|book| !entries.iter().any(|entry| entry.books.contains(book)))
+            .collect()
+    }
+}
+
+/// An entry for each book, under the book's usual name.
+macro_rules! each {
+    ($($book:ident),* $(,)?) => {
+        Contents::Entries(&[$(Entry { name: $book.name(), books: &[$book] }),*])
+    };
+}
+
+const fn entry(name: &'static str, books: &'static [Book]) -> Entry {
+    Entry { name, books }
+}
+
+const fn book(book: &'static [Book; 1]) -> Entry {
+    Entry {
+        name: book[0].name(),
+        books: book,
+    }
+}
+
+const fn division(name: &'static str, contents: Contents) -> Division {
+    Division { name, contents }
+}
+
+/// The order of the JPS 1917 table of contents. The Leningrad Codex itself has a
+/// different order in the Writings, beginning with Chronicles.
+const TANAKH: &[Division] = &[
+    division(
+        "Law (Torah)",
+        each![Genesis, Exodus, Leviticus, Numbers, Deuteronomy],
+    ),
+    division(
+        "Prophets (Neviʾim)",
+        each![
+            Joshua, Judges, Samuel1, Samuel2, Kings1, Kings2, Isaiah, Jeremiah, Ezekiel, Hosea,
+            Joel, Amos, Obadiah, Jonah, Micah, Nahum, Habakkuk, Zephaniah, Haggai, Zechariah,
+            Malachi,
+        ],
+    ),
+    division(
+        "Writings (Ketuvim)",
+        each![
+            Psalms,
+            Proverbs,
+            Job,
+            SongOfSongs,
+            Ruth,
+            Lamentations,
+            Ecclesiastes,
+            Esther,
+            Daniel,
+            Ezra,
+            Nehemiah,
+            Chronicles1,
+            Chronicles2,
+        ],
+    ),
+];
+
+const PENTATEUCH: Division = division(
+    "Pentateuch",
+    each![Genesis, Exodus, Leviticus, Numbers, Deuteronomy],
+);
+
+const NEW_TESTAMENT: Division = division(
+    "New Testament",
+    Contents::Divisions(&[
+        division("Gospels", each![Matthew, Mark, Luke, John]),
+        division("Acts of the Apostles", each![Acts]),
+        division(
+            "Letters",
+            each![
+                Romans,
+                Corinthians1,
+                Corinthians2,
+                Galatians,
+                Ephesians,
+                Philippians,
+                Colossians,
+                Thessalonians1,
+                Thessalonians2,
+                Timothy1,
+                Timothy2,
+                Titus,
+                Philemon,
+                Hebrews,
+                James,
+                Peter1,
+                Peter2,
+                John1,
+                John2,
+                John3,
+                Jude,
+            ],
+        ),
+        division("Revelation", each![Revelation]),
+    ]),
+);
+
+/// The order of the King James Version, including its Apocrypha.
+const PROTESTANT: &[Division] = &[
+    division(
+        "Old Testament",
+        Contents::Divisions(&[
+            PENTATEUCH,
+            division(
+                "Historical Books",
+                each![
+                    Joshua,
+                    Judges,
+                    Ruth,
+                    Samuel1,
+                    Samuel2,
+                    Kings1,
+                    Kings2,
+                    Chronicles1,
+                    Chronicles2,
+                    Ezra,
+                    Nehemiah,
+                    Esther,
+                ],
+            ),
+            division(
+                "Poetical and Wisdom Books",
+                each![Job, Psalms, Proverbs, Ecclesiastes, SongOfSongs],
+            ),
+            division(
+                "Prophetic Books",
+                Contents::Entries(&[
+                    book(&[Isaiah]),
+                    book(&[Jeremiah]),
+                    book(&[Lamentations]),
+                    book(&[Ezekiel]),
+                    entry("Daniel", &[Daniel, GreekDaniel]),
+                    book(&[Hosea]),
+                    book(&[Joel]),
+                    book(&[Amos]),
+                    book(&[Obadiah]),
+                    book(&[Jonah]),
+                    book(&[Micah]),
+                    book(&[Nahum]),
+                    book(&[Habakkuk]),
+                    book(&[Zephaniah]),
+                    book(&[Haggai]),
+                    book(&[Zechariah]),
+                    book(&[Malachi]),
+                ]),
+            ),
+        ]),
+    ),
+    division(
+        "Apocrypha",
+        Contents::Entries(&[
+            book(&[Esdras1]),
+            book(&[Esdras2]),
+            book(&[Tobit]),
+            book(&[Judith]),
+            book(&[GreekEsther]),
+            book(&[Wisdom]),
+            book(&[Sirach]),
+            entry("Baruch", &[Baruch, LetterOfJeremiah]),
+            book(&[PrayerOfAzariah]),
+            book(&[Susanna]),
+            book(&[Bel]),
+            book(&[PrayerOfManasseh]),
+            book(&[Maccabees1]),
+            book(&[Maccabees2]),
+        ]),
+    ),
+    NEW_TESTAMENT,
+];
+
+const WHOLE_DANIEL: Entry = entry(
+    "Daniel",
+    &[Daniel, GreekDaniel, PrayerOfAzariah, Susanna, Bel],
+);
+
+/// The order of the New American Bible, Revised Edition.
+const CATHOLIC: &[Division] = &[
+    division(
+        "Old Testament",
+        Contents::Divisions(&[
+            PENTATEUCH,
+            division(
+                "Historical Books",
+                Contents::Entries(&[
+                    book(&[Joshua]),
+                    book(&[Judges]),
+                    book(&[Ruth]),
+                    book(&[Samuel1]),
+                    book(&[Samuel2]),
+                    book(&[Kings1]),
+                    book(&[Kings2]),
+                    book(&[Chronicles1]),
+                    book(&[Chronicles2]),
+                    book(&[Ezra]),
+                    book(&[Nehemiah]),
+                    book(&[Tobit]),
+                    book(&[Judith]),
+                    entry("Esther", &[Esther, GreekEsther]),
+                    book(&[Maccabees1]),
+                    book(&[Maccabees2]),
+                ]),
+            ),
+            division(
+                "Poetical and Wisdom Books",
+                each![
+                    Job,
+                    Psalms,
+                    Proverbs,
+                    Ecclesiastes,
+                    SongOfSongs,
+                    Wisdom,
+                    Sirach
+                ],
+            ),
+            division(
+                "Prophetic Books",
+                Contents::Entries(&[
+                    book(&[Isaiah]),
+                    book(&[Jeremiah]),
+                    book(&[Lamentations]),
+                    entry("Baruch", &[Baruch, LetterOfJeremiah]),
+                    book(&[Ezekiel]),
+                    WHOLE_DANIEL,
+                    book(&[Hosea]),
+                    book(&[Joel]),
+                    book(&[Amos]),
+                    book(&[Obadiah]),
+                    book(&[Jonah]),
+                    book(&[Micah]),
+                    book(&[Nahum]),
+                    book(&[Habakkuk]),
+                    book(&[Zephaniah]),
+                    book(&[Haggai]),
+                    book(&[Zechariah]),
+                    book(&[Malachi]),
+                ]),
+            ),
+        ]),
+    ),
+    NEW_TESTAMENT,
+];
+
+/// The order of Greek Orthodox Bibles, with their appendix.
+const EASTERN_ORTHODOX: &[Division] = &[
+    division(
+        "Old Testament",
+        Contents::Divisions(&[
+            PENTATEUCH,
+            division(
+                "Historical Books",
+                Contents::Entries(&[
+                    book(&[Joshua]),
+                    book(&[Judges]),
+                    book(&[Ruth]),
+                    entry("1 Kingdoms (1 Samuel)", &[Samuel1]),
+                    entry("2 Kingdoms (2 Samuel)", &[Samuel2]),
+                    entry("3 Kingdoms (1 Kings)", &[Kings1]),
+                    entry("4 Kingdoms (2 Kings)", &[Kings2]),
+                    book(&[Chronicles1]),
+                    book(&[Chronicles2]),
+                    book(&[Esdras1]),
+                    book(&[Ezra]),
+                    book(&[Nehemiah]),
+                    book(&[Tobit]),
+                    book(&[Judith]),
+                    entry("Esther", &[GreekEsther, Esther]),
+                    book(&[Maccabees1]),
+                    book(&[Maccabees2]),
+                    book(&[Maccabees3]),
+                ]),
+            ),
+            division(
+                "Poetical and Wisdom Books",
+                Contents::Entries(&[
+                    entry("Psalms", &[Psalms, Psalm151]),
+                    book(&[Job]),
+                    book(&[Proverbs]),
+                    book(&[Ecclesiastes]),
+                    book(&[SongOfSongs]),
+                    book(&[Wisdom]),
+                    book(&[Sirach]),
+                ]),
+            ),
+            division(
+                "Prophetic Books",
+                Contents::Entries(&[
+                    book(&[Hosea]),
+                    book(&[Amos]),
+                    book(&[Micah]),
+                    book(&[Joel]),
+                    book(&[Obadiah]),
+                    book(&[Jonah]),
+                    book(&[Nahum]),
+                    book(&[Habakkuk]),
+                    book(&[Zephaniah]),
+                    book(&[Haggai]),
+                    book(&[Zechariah]),
+                    book(&[Malachi]),
+                    book(&[Isaiah]),
+                    book(&[Jeremiah]),
+                    book(&[Baruch]),
+                    book(&[Lamentations]),
+                    book(&[LetterOfJeremiah]),
+                    book(&[Ezekiel]),
+                    entry(
+                        "Daniel",
+                        &[GreekDaniel, Daniel, PrayerOfAzariah, Susanna, Bel],
+                    ),
+                ]),
+            ),
+            division("Appendix", each![Maccabees4, PrayerOfManasseh]),
+        ]),
+    ),
+    NEW_TESTAMENT,
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(divisions: &[Division]) -> Vec<&'static str> {
+        divisions.iter().map(|division| division.name).collect()
+    }
+
+    fn inner(division: &Division) -> &'static [Division] {
+        match division.contents {
+            Contents::Divisions(inner) => inner,
+            Contents::Entries(_) => panic!("{} has no divisions", division.name),
+        }
+    }
+
+    fn entry_named(arrangement: Arrangement, name: &str) -> &'static Entry {
+        arrangement
+            .entries()
+            .into_iter()
+            .find(|entry| entry.name == name)
+            .unwrap()
+    }
+
+    #[test]
+    fn every_book_is_listed_once_or_left_over() {
+        for &arrangement in Arrangement::ALL {
+            let mut books = arrangement.other_books();
+            books.extend(arrangement.entries().iter().flat_map(|entry| entry.books));
+            assert_eq!(books.len(), Book::ALL.len(), "{arrangement:?}");
+            for book in Book::ALL {
+                assert!(books.contains(book), "{arrangement:?} lost {book}");
+            }
+        }
+    }
+
+    #[test]
+    fn divisions_follow_each_tradition() {
+        assert_eq!(
+            names(Arrangement::Tanakh.divisions()),
+            ["Law (Torah)", "Prophets (Neviʾim)", "Writings (Ketuvim)"]
+        );
+        assert_eq!(
+            names(Arrangement::Protestant.divisions()),
+            ["Old Testament", "Apocrypha", "New Testament"]
+        );
+        for arrangement in [Arrangement::Catholic, Arrangement::EasternOrthodox] {
+            assert_eq!(
+                names(arrangement.divisions()),
+                ["Old Testament", "New Testament"]
+            );
+        }
+        for arrangement in [
+            Arrangement::Protestant,
+            Arrangement::Catholic,
+            Arrangement::EasternOrthodox,
+        ] {
+            let divisions = arrangement.divisions();
+            assert_eq!(
+                names(inner(&divisions[0]))[..4],
+                [
+                    "Pentateuch",
+                    "Historical Books",
+                    "Poetical and Wisdom Books",
+                    "Prophetic Books"
+                ]
+            );
+            assert_eq!(
+                names(inner(divisions.last().unwrap())),
+                ["Gospels", "Acts of the Apostles", "Letters", "Revelation"]
+            );
+        }
+    }
+
+    #[test]
+    fn entry_counts_match_the_printed_bibles() {
+        let count = |arrangement: Arrangement| arrangement.entries().len();
+        assert_eq!(count(Arrangement::Tanakh), 39);
+        assert_eq!(count(Arrangement::Protestant), 39 + 14 + 27);
+        assert_eq!(count(Arrangement::Catholic), 46 + 27);
+        assert_eq!(count(Arrangement::EasternOrthodox), 49 + 2 + 27);
+    }
+
+    #[test]
+    fn esther_appears_as_each_tradition_has_it() {
+        assert_eq!(entry_named(Arrangement::Tanakh, "Esther").books, [Esther]);
+        assert_eq!(
+            entry_named(Arrangement::Protestant, "Esther").books,
+            [Esther]
+        );
+        assert_eq!(
+            entry_named(Arrangement::Protestant, "Greek Esther").books,
+            [GreekEsther]
+        );
+        for arrangement in [Arrangement::Catholic, Arrangement::EasternOrthodox] {
+            let books = entry_named(arrangement, "Esther").books;
+            assert!(books.contains(&Esther) && books.contains(&GreekEsther));
+        }
+        assert!(Arrangement::Tanakh.other_books().contains(&GreekEsther));
+    }
+}
