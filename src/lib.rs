@@ -2,6 +2,7 @@
 
 pub mod arrangement;
 pub mod book;
+pub mod library;
 pub mod reference;
 pub mod text;
 pub mod versification;

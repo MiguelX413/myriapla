@@ -1,4 +1,4 @@
-//! Editions and their texts.
+//! Editions built into the program, and the format of their texts.
 
 use crate::book::Book;
 use crate::reference::{Locator, Reference, ReferenceError};
@@ -14,7 +14,7 @@ pub enum Language {
 
 /// An edition that is built into the program.
 #[derive(Debug)]
-pub struct Edition {
+pub struct IncludedEdition {
     /// Short name, also the directory under `data/texts`.
     pub id: &'static str,
     pub name: &'static str,
@@ -52,7 +52,7 @@ pub enum TextErrorKind {
     Repeated(Reference),
 }
 
-impl Edition {
+impl IncludedEdition {
     pub fn books(&self) -> impl Iterator<Item = Book> {
         self.books
             .iter()
@@ -128,7 +128,7 @@ impl std::error::Error for TextError {}
 
 macro_rules! edition {
     ($id:literal, $name:literal, $language:ident, $licence:literal, [$($code:literal),* $(,)?]) => {
-        Edition {
+        IncludedEdition {
             id: $id,
             name: $name,
             language: Language::$language,
@@ -142,7 +142,7 @@ macro_rules! edition {
 }
 
 /// The included editions. `data/texts/README.md` gives their sources.
-pub const INCLUDED: &[Edition] = &[
+pub const INCLUDED: &[IncludedEdition] = &[
     edition!(
         "leningrad",
         "Leningrad Codex",
@@ -219,7 +219,7 @@ pub const INCLUDED: &[Edition] = &[
 mod tests {
     use super::*;
 
-    fn edition(id: &str) -> &'static Edition {
+    fn edition(id: &str) -> &'static IncludedEdition {
         INCLUDED.iter().find(|edition| edition.id == id).unwrap()
     }
 
