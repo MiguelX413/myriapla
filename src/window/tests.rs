@@ -192,7 +192,7 @@ fn daniel_is_titled_as_each_tradition_has_it() {
     window.invoke_arrangement_chosen(1);
     assert_eq!(titles(&window), ["Susanna", "Susanna"]);
     for panel in window.get_panels().iter() {
-        assert!(!texts(&panel, "1")[0].is_empty());
+        assert_ne!(texts(&panel, "1")[0], "");
     }
 }
 
