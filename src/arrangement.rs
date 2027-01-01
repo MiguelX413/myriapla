@@ -11,7 +11,7 @@ use crate::book::Book::{
     Judith, Kings1, Kings2, Lamentations, LetterOfJeremiah, Leviticus, Luke, Maccabees1,
     Maccabees2, Maccabees3, Maccabees4, Malachi, Mark, Matthew, Micah, Nahum, Nehemiah, Numbers,
     Obadiah, Peter1, Peter2, Philemon, Philippians, PrayerOfAzariah, PrayerOfManasseh, Proverbs,
-    Psalm151, Psalms, Revelation, Romans, Ruth, Samuel1, Samuel2, Sirach, SongOfSongs, Susanna,
+    Psalms, Revelation, Romans, Ruth, Samuel1, Samuel2, Sirach, SongOfSongs, Susanna,
     Thessalonians1, Thessalonians2, Timothy1, Timothy2, Titus, Tobit, Wisdom, Zechariah, Zephaniah,
 };
 
@@ -410,7 +410,7 @@ const EASTERN_ORTHODOX: &[Division] = &[
             division(
                 "Poetical and Wisdom Books",
                 Contents::Entries(&[
-                    entry("Psalms", &[Psalms, Psalm151]),
+                    book(&[Psalms]),
                     book(&[Job]),
                     book(&[Proverbs]),
                     book(&[Ecclesiastes]),

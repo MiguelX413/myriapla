@@ -125,6 +125,20 @@ fn arrangements_change_the_list_but_not_the_page() {
     assert_eq!(titles(&window), ["Greek Esther A"]);
 }
 
+#[test]
+fn psalm_151_is_the_last_of_the_psalms() {
+    let window = window(&["swete"]);
+    window.invoke_arrangement_chosen(3);
+    let books: Vec<_> = window.get_books().iter().collect();
+    let psalms = books.iter().position(|line| line.name == "Psalms").unwrap();
+    assert_eq!(books[psalms + 1].name, "Job");
+    assert!(!books.iter().any(|line| line.name == "Psalm 151"));
+    open_book(&window, "Job");
+    window.invoke_previous();
+    wait(&window);
+    assert_eq!(titles(&window), ["Psalms 151"]);
+}
+
 /// Asks the services for a chapter of every online edition.
 #[test]
 #[ignore = "uses the network"]

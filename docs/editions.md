@@ -80,4 +80,5 @@ PSA 51:1	Have mercy upon me, O God
 
 Verses are shown in the order of the file. Besides numbers there are lettered
 verses (`1KI 12:24a`), lettered chapters (`ESG A:1`) and prologues
-(`SIR prologue:1`). The files are UTF-8.
+(`SIR prologue:1`). Psalm 151 is a chapter of Psalms (`PSA 151:1`), not a book of its
+own. The files are UTF-8.
