@@ -34,6 +34,8 @@ pub struct Division {
 pub enum Contents {
     Divisions(&'static [Division]),
     Entries(&'static [Entry]),
+    /// One after another, for a division that has both entries and divisions.
+    Sequence(&'static [Contents]),
 }
 
 /// One line in a list of books.
@@ -77,16 +79,25 @@ impl Arrangement {
     /// Every entry in reading order.
     #[must_use]
     pub fn entries(self) -> Vec<&'static Entry> {
-        fn collect(divisions: &'static [Division], entries: &mut Vec<&'static Entry>) {
-            for division in divisions {
-                match division.contents {
-                    Contents::Divisions(inner) => collect(inner, entries),
-                    Contents::Entries(inner) => entries.extend(inner),
+        fn collect(contents: &'static Contents, entries: &mut Vec<&'static Entry>) {
+            match contents {
+                Contents::Divisions(divisions) => {
+                    for division in *divisions {
+                        collect(&division.contents, entries);
+                    }
+                }
+                Contents::Entries(inner) => entries.extend(*inner),
+                Contents::Sequence(parts) => {
+                    for part in *parts {
+                        collect(part, entries);
+                    }
                 }
             }
         }
         let mut entries = Vec::new();
-        collect(self.divisions(), &mut entries);
+        for division in self.divisions() {
+            collect(&division.contents, &mut entries);
+        }
         entries
     }
 
@@ -127,6 +138,9 @@ const fn division(name: &'static str, contents: Contents) -> Division {
 
 /// The order of the JPS 1917 table of contents. The Leningrad Codex itself has a
 /// different order in the Writings, beginning with Chronicles.
+///
+/// The groups are the traditional ones. Samuel, Kings, the Twelve, Ezra–Nehemiah and
+/// Chronicles each count as one book, which makes 24.
 const TANAKH: &[Division] = &[
     division(
         "Law (Torah)",
@@ -134,29 +148,48 @@ const TANAKH: &[Division] = &[
     ),
     division(
         "Prophets (Neviʾim)",
-        each![
-            Joshua, Judges, Samuel1, Samuel2, Kings1, Kings2, Isaiah, Jeremiah, Ezekiel, Hosea,
-            Joel, Amos, Obadiah, Jonah, Micah, Nahum, Habakkuk, Zephaniah, Haggai, Zechariah,
-            Malachi,
-        ],
+        Contents::Divisions(&[
+            division(
+                "Former Prophets (Rishonim)",
+                Contents::Sequence(&[
+                    each![Joshua, Judges],
+                    Contents::Divisions(&[
+                        division("Samuel", each![Samuel1, Samuel2]),
+                        division("Kings", each![Kings1, Kings2]),
+                    ]),
+                ]),
+            ),
+            division(
+                "Latter Prophets (Aḥaronim)",
+                Contents::Sequence(&[
+                    each![Isaiah, Jeremiah, Ezekiel],
+                    Contents::Divisions(&[division(
+                        "The Twelve (Trei ʿAsar)",
+                        each![
+                            Hosea, Joel, Amos, Obadiah, Jonah, Micah, Nahum, Habakkuk, Zephaniah,
+                            Haggai, Zechariah, Malachi,
+                        ],
+                    )]),
+                ]),
+            ),
+        ]),
     ),
     division(
         "Writings (Ketuvim)",
-        each![
-            Psalms,
-            Proverbs,
-            Job,
-            SongOfSongs,
-            Ruth,
-            Lamentations,
-            Ecclesiastes,
-            Esther,
-            Daniel,
-            Ezra,
-            Nehemiah,
-            Chronicles1,
-            Chronicles2,
-        ],
+        Contents::Sequence(&[
+            Contents::Divisions(&[
+                division("Poetic Books (Sifrei Emet)", each![Psalms, Proverbs, Job]),
+                division(
+                    "Five Scrolls (Ḥamesh Megillot)",
+                    each![SongOfSongs, Ruth, Lamentations, Ecclesiastes, Esther],
+                ),
+            ]),
+            each![Daniel],
+            Contents::Divisions(&[
+                division("Ezra–Nehemiah", each![Ezra, Nehemiah]),
+                division("Chronicles", each![Chronicles1, Chronicles2]),
+            ]),
+        ]),
     ),
 ];
 
@@ -430,7 +463,7 @@ mod tests {
     fn inner(division: &Division) -> &'static [Division] {
         match division.contents {
             Contents::Divisions(inner) => inner,
-            Contents::Entries(_) => panic!("{} has no divisions", division.name),
+            _ => panic!("{} isn't made of divisions alone", division.name),
         }
     }
 
@@ -490,6 +523,53 @@ mod tests {
                 ["Gospels", "Acts of the Apostles", "Letters", "Revelation"]
             );
         }
+    }
+
+    /// Names with their depth, without the entries of single books.
+    fn outline(contents: &Contents, depth: usize, found: &mut Vec<String>) {
+        match contents {
+            Contents::Divisions(divisions) => {
+                for division in *divisions {
+                    found.push(format!("{}{}", "-".repeat(depth), division.name));
+                    outline(&division.contents, depth + 1, found);
+                }
+            }
+            Contents::Entries(_) => {}
+            Contents::Sequence(parts) => {
+                for part in *parts {
+                    outline(part, depth, found);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tanakh_has_the_traditional_groups_and_order() {
+        let mut found = Vec::new();
+        outline(&Contents::Divisions(TANAKH), 0, &mut found);
+        assert_eq!(
+            found,
+            [
+                "Law (Torah)",
+                "Prophets (Neviʾim)",
+                "-Former Prophets (Rishonim)",
+                "--Samuel",
+                "--Kings",
+                "-Latter Prophets (Aḥaronim)",
+                "--The Twelve (Trei ʿAsar)",
+                "Writings (Ketuvim)",
+                "-Poetic Books (Sifrei Emet)",
+                "-Five Scrolls (Ḥamesh Megillot)",
+                "-Ezra–Nehemiah",
+                "-Chronicles",
+            ]
+        );
+        let entries = Arrangement::Tanakh.entries();
+        let books: Vec<_> = entries.iter().map(|entry| entry.books[0]).collect();
+        // 24 by the traditional count: these are four pairs and the Twelve.
+        assert_eq!(books.len() - 4 - 11, 24);
+        assert_eq!(books[7..11], [Samuel1, Samuel2, Kings1, Kings2]);
+        assert_eq!(books[33..36], [Esther, Daniel, Ezra]);
     }
 
     #[test]

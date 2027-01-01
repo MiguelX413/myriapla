@@ -27,36 +27,47 @@ pub struct ListItem {
 /// Everything in an arrangement, in order, followed by the remaining books.
 #[must_use]
 pub fn book_list(arrangement: Arrangement) -> Vec<ListItem> {
-    fn add(divisions: &'static [arrangement::Division], depth: usize, list: &mut Vec<ListItem>) {
-        for division in divisions {
-            list.push(ListItem {
-                name: division.name,
-                depth,
-                books: &[],
-            });
-            match division.contents {
-                arrangement::Contents::Divisions(inner) => add(inner, depth + 1, list),
-                arrangement::Contents::Entries(entries) => {
-                    for entry in entries {
-                        list.push(ListItem {
-                            name: entry.name,
+    fn add(contents: &arrangement::Contents, depth: usize, list: &mut Vec<ListItem>) {
+        match contents {
+            arrangement::Contents::Divisions(divisions) => {
+                for division in *divisions {
+                    list.push(ListItem {
+                        name: division.name,
+                        depth,
+                        books: &[],
+                    });
+                    add(&division.contents, depth + 1, list);
+                }
+            }
+            arrangement::Contents::Entries(entries) => {
+                for entry in *entries {
+                    list.push(ListItem {
+                        name: entry.name,
+                        depth,
+                        books: entry.books,
+                    });
+                    if entry.books.len() > 1 {
+                        list.extend(entry.books.chunks(1).map(|book| ListItem {
+                            name: book[0].name(),
                             depth: depth + 1,
-                            books: entry.books,
-                        });
-                        if entry.books.len() > 1 {
-                            list.extend(entry.books.chunks(1).map(|book| ListItem {
-                                name: book[0].name(),
-                                depth: depth + 2,
-                                books: book,
-                            }));
-                        }
+                            books: book,
+                        }));
                     }
+                }
+            }
+            arrangement::Contents::Sequence(parts) => {
+                for part in *parts {
+                    add(part, depth, list);
                 }
             }
         }
     }
     let mut list = Vec::new();
-    add(arrangement.divisions(), 0, &mut list);
+    add(
+        &arrangement::Contents::Divisions(arrangement.divisions()),
+        0,
+        &mut list,
+    );
     let others = arrangement.other_books();
     if !others.is_empty() {
         list.push(ListItem {
@@ -809,6 +820,28 @@ mod tests {
         load(&mut reader);
         assert_eq!(reader.open().name, "Genesis");
         assert_eq!(reader.page().panels[0].chapter, chapter(50));
+    }
+
+    #[test]
+    fn stepping_crosses_the_groups_of_the_tanakh() {
+        let mut reader = reader(&[&["jps1917"]]);
+        reader.set_arrangement(Arrangement::Tanakh);
+        for (from, chapters, to) in [
+            ("Judges", 21, "1 Samuel"),
+            ("2 Kings", 25, "Isaiah"),
+            ("Ezekiel", 48, "Hosea"),
+            ("Malachi", 3, "Psalms"),
+            ("Esther", 10, "Daniel"),
+            ("Daniel", 12, "Ezra"),
+        ] {
+            open(&mut reader, from);
+            load(&mut reader);
+            reader.go_to(0, chapter(chapters));
+            reader.next();
+            assert_eq!(reader.open().name, to);
+            reader.previous();
+            assert_eq!(reader.open().name, from);
+        }
     }
 
     #[test]
