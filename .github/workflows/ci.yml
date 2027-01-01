@@ -12,8 +12,13 @@ env:
 
 jobs:
   checks:
-    name: Rust checks
-    runs-on: ubuntu-latest
+    name: Rust checks (${{ matrix.os }})
+    strategy:
+      # One system's failure shouldn't hide the results of the others.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7.0.1
@@ -29,6 +34,7 @@ jobs:
         uses: Swatinem/rust-cache@v2.9.3
 
       - name: Install the libraries the interface links to
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
 
       - name: Check formatting
