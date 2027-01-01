@@ -48,14 +48,27 @@ passages PSA
 
 - `verses = passages` pairs them one to one. Both sides must have the same number.
 - `verse covers passages` is for one verse that contains several passages.
+- `verse repeats passages | passages` is for an edition that gives several verses in
+  turn the same number. Brenton's Esther numbers all of Addition A 1:1, so its file has
+  `1:1 repeats A:1 | A:2 | …`, ending with the 1:1 of the Hebrew.
 - `lacks passages` says that the edition doesn't have them.
 
 Every passage in the list must be covered or marked as lacking, so that an
-oversight can't pass for a real omission. No verse or passage may appear twice.
+oversight can't pass for a real omission. No passage may appear twice, and no verse may
+be in two statements.
 
 A passage from another book's list needs that book's code, as in
 `1:1-22 = 2CH 35:1-22` for 1 Esdras. The other list doesn't have to be covered
 completely.
+
+The files that come with the program follow sentences, not words. If a few words of a
+sentence are in the next verse in another edition, the verses are still paired by number.
+
+## Books that have files
+
+The numberings `hebrew` and `king-james` cover the whole Tanakh. For the Septuagint,
+`brenton` and Swete's own files cover Genesis, Psalms, Esther and Jeremiah so far. Other
+books of editions in different numberings are shown apart.
 
 ## References
 

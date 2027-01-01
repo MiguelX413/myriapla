@@ -263,6 +263,15 @@ fn notices(page: &Page) -> Vec<String> {
         let editions = names(page.without.iter().map(|edition| &edition.short_name));
         notices.push(format!("{} isn't in {editions}.", passage_name(page)));
     }
+    if let (Some(panel), false) = (page.panels.first(), page.without_chapter.is_empty()) {
+        let editions = names(
+            page.without_chapter
+                .iter()
+                .map(|edition| &edition.short_name),
+        );
+        let chapter = title(page.name, &panel.chapter, None, false);
+        notices.push(format!("{chapter} isn't in {editions}."));
+    }
     if page.panels.is_empty() && page.waiting.is_empty() && page.failed.is_empty() {
         notices.push("None of the chosen editions has this. Choose others under Editions.".into());
     }

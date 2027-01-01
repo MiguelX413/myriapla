@@ -11,7 +11,7 @@ use crate::library::{
     Contents, Document, Edition, Location, Numbering, Request, ResponseError, Verse,
 };
 use crate::reference::Label;
-use crate::versification::{Versification, Versifications};
+use crate::versification::{self, Versification, Versifications};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -184,6 +184,8 @@ pub struct Page {
     pub panels: Vec<Panel>,
     /// Editions that are chosen but don't have the open passage.
     pub without: Vec<Arc<Edition>>,
+    /// Editions that have the open book, but nothing that goes with this chapter.
+    pub without_chapter: Vec<Arc<Edition>>,
     /// Editions whose list of books is still being fetched.
     pub waiting: Vec<Arc<Edition>>,
     /// Editions whose list of books couldn't be fetched, and why.
@@ -264,8 +266,9 @@ struct Placed {
     column: usize,
     book: Book,
     chapters: Vec<Label>,
-    /// The verses in those chapters that belong there. `None` for all of them.
-    verses: Option<HashSet<VerseNumber>>,
+    /// The verses in those chapters that belong there, each with how many before it
+    /// have the same number. `None` for all of them.
+    verses: Option<HashSet<(VerseNumber, usize)>>,
 }
 
 impl Reader {
@@ -561,7 +564,10 @@ impl Reader {
                 if let Some(versification) = versification
                     && let Some(placed) = self.follow(edition, column, versification, &places)
                 {
-                    places.push(placed);
+                    // It may have the book but nothing of this chapter.
+                    if !placed.chapters.is_empty() {
+                        places.push(placed);
+                    }
                     continue;
                 }
                 let key = (edition.main_numbering(), book);
@@ -610,20 +616,17 @@ impl Reader {
             (lead.home() == versification.home()).then_some((&placed.place, lead))
         })?;
         // The place has the chapter of its first edition, which was found first.
-        let verses: Vec<VerseNumber> = lead
+        let verses: Vec<(VerseNumber, usize)> = lead
             .matching(place.chapter, versification)
             .into_iter()
-            .filter_map(|locator| match locator.labels() {
-                [chapter, label] => Some(VerseNumber {
-                    chapter: *chapter,
-                    label: *label,
-                }),
+            .filter_map(|verse| match *verse.locator.labels() {
+                [chapter, label] => Some((VerseNumber { chapter, label }, verse.nth)),
                 _ => None,
             })
             .collect();
         let known = self.chapters_of(edition, versification.book());
         let mut chapters = Vec::new();
-        for verse in &verses {
+        for (verse, _) in &verses {
             if known.contains(&verse.chapter) && !chapters.contains(&verse.chapter) {
                 chapters.push(verse.chapter);
             }
@@ -740,20 +743,27 @@ impl Reader {
     #[must_use]
     pub fn page(&self) -> Page {
         let places = self.places();
+        let current = self.current();
+        let joined = current.filter(|chapter| self.open.joins(chapter.book));
         let mut page = Page {
             name: self.open.name,
-            joined_chapter: self
-                .current()
-                .filter(|chapter| self.open.joins(chapter.book)),
+            joined_chapter: joined,
             panels: Vec::new(),
             without: Vec::new(),
+            without_chapter: Vec::new(),
             waiting: Vec::new(),
             failed: Vec::new(),
         };
         for edition in self.columns.iter().flatten() {
             match self.contents.get(&edition.id) {
                 Some(Loaded::Ready(_)) => {
-                    if !places.iter().any(|placed| placed.edition.id == edition.id) {
+                    if places.iter().any(|placed| placed.edition.id == edition.id) {
+                        continue;
+                    }
+                    let has_book = self.chapters_of_first(edition, self.open.books).is_some();
+                    if has_book && page.joined_chapter.is_none() {
+                        page.without_chapter.push(Arc::clone(edition));
+                    } else {
                         page.without.push(Arc::clone(edition));
                     }
                 }
@@ -849,30 +859,37 @@ impl Reader {
                     continue;
                 }
             };
-            let numbered = verses.iter().map(|verse| {
-                let label = verse.label;
-                let passages = versification.map_or(&[][..], |file| file.passages(chapter, label));
-                (verse, VerseNumber { chapter, label }, passages)
-            });
-            let belongs =
-                |number: &VerseNumber| wanted.as_ref().is_none_or(|wanted| wanted.contains(number));
+            let mut seen: HashMap<Label, usize> = HashMap::new();
+            let numbered: Vec<_> = verses
+                .iter()
+                .map(|verse| {
+                    let label = verse.label;
+                    let nth = seen.entry(label).or_default();
+                    let listed = versification.and_then(|file| file.verse(chapter, label, *nth));
+                    *nth += 1;
+                    (verse, VerseNumber { chapter, label }, listed)
+                })
+                .collect();
+            let belongs = |number: VerseNumber, listed: &versification::Verse| {
+                (wanted.as_ref()).is_none_or(|wanted| wanted.contains(&(number, listed.nth)))
+            };
             // A verse that the file doesn't mention goes with the one before it.
             let mut inside = numbered
-                .clone()
-                .find(|(_, _, passages)| !passages.is_empty())
-                .is_none_or(|(_, number, _)| belongs(&number));
-            for (verse, number, passages) in numbered {
-                if !passages.is_empty() {
-                    inside = belongs(&number);
+                .iter()
+                .find_map(|(_, number, listed)| listed.map(|listed| belongs(*number, listed)))
+                .unwrap_or(true);
+            for (verse, number, listed) in numbered {
+                if let Some(listed) = listed {
+                    inside = belongs(number, listed);
                 }
                 if !inside {
                     continue;
                 }
-                let keys = if passages.is_empty() {
+                let keys = if let Some(listed) = listed {
+                    listed.passages.iter().cloned().map(Key::Passage).collect()
+                } else {
                     let numbering = edition.numbering(*book, chapter);
                     vec![Key::Number(numbering, *book, number)]
-                } else {
-                    passages.iter().cloned().map(Key::Passage).collect()
                 };
                 lines.push(Line {
                     number,
@@ -1153,6 +1170,41 @@ mod tests {
         reader.move_column_left(1);
         load(&mut reader);
         assert_eq!(rows(&reader), ["2:1 | 2:1 2:1 ", "2:2 | 2:2 2:2 2:1"]);
+    }
+
+    /// Brenton's Esther numbers Addition A and the verse after it 1:1 alike.
+    #[test]
+    fn verses_with_the_same_number_are_told_apart() {
+        let mut versifications = Versifications::default();
+        versifications.add_list(PassageList::parse("passages EST\nA:1\n1:1-2").unwrap());
+        for (numbering, book, body) in [
+            ("hebrew", "EST", "1:1-2 = 1:1-2\nlacks A:1"),
+            ("brenton", "ESG", "1:1 repeats A:1 | 1:1\n1:2 = 1:2"),
+        ] {
+            let text = format!("versification {numbering}\nbook {book}\npassages EST\n{body}");
+            let file = Versification::parse(&text).unwrap();
+            let owner = Numbering::Shared(numbering.to_owned());
+            versifications.add(owner, file).unwrap();
+        }
+        let mut reader = reader(&[&["miqra"], &["brenton-greek"]]);
+        reader.versifications = versifications;
+        open(&mut reader, "Esther");
+        load(&mut reader);
+        let verse = |number, text: &str| Verse {
+            label: chapter(number),
+            text: text.to_owned(),
+        };
+        reader.chapters.insert(
+            ("brenton-greek".to_owned(), Book::GreekEsther, chapter(1)),
+            Loaded::Ready(vec![verse(1, "dream"), verse(1, "one"), verse(2, "two")]),
+        );
+        let page = reader.page();
+        assert_eq!(page.panels.len(), 1);
+        let rows = page.panels[0].rows.iter().map(|row| {
+            let texts = row.verses.iter().flatten().map(|line| line.text.as_str());
+            texts.collect::<Vec<_>>().join(" ")
+        });
+        assert_eq!(rows.collect::<Vec<_>>(), ["dream", "one one", "two two"]);
     }
 
     #[test]

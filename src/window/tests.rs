@@ -152,6 +152,19 @@ fn arrangements_change_the_list_but_not_the_page() {
 }
 
 #[test]
+fn a_chapter_that_an_edition_lacks_is_mentioned() {
+    let window = window(&["swete", "jps1917"]);
+    window.invoke_arrangement_chosen(3);
+    open_book(&window, "Esther");
+    let notices: Vec<_> = window.get_notices().iter().collect();
+    assert_eq!(notices, ["Esther A isn't in JPS 1917."]);
+    window.invoke_next();
+    wait(&window);
+    assert_eq!(titles(&window), ["Esther 1"]);
+    assert_eq!(window.get_notices().row_count(), 0);
+}
+
+#[test]
 fn the_arrangement_decides_whether_psalm_151_is_a_psalm() {
     let window = window(&["jps1917", "swete"]);
     let names = |window: &MainWindow| -> Vec<_> {
@@ -187,7 +200,7 @@ fn the_arrangement_decides_whether_psalm_151_is_a_psalm() {
     // Reached from either side, though the leading edition lacks it.
     window.invoke_previous();
     wait(&window);
-    assert_eq!(titles(&window), ["Psalms 150", "Psalms 150"]);
+    assert_eq!(titles(&window), ["Psalms 150"]);
     window.invoke_next();
     wait(&window);
     assert_eq!(titles(&window), ["Psalms 151"]);

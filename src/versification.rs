@@ -42,6 +42,8 @@ pub struct Versification {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verse {
     pub locator: Locator,
+    /// How many verses before it have the same number.
+    pub nth: usize,
     /// Never empty.
     pub passages: Vec<PassageId>,
     line: usize,
@@ -74,7 +76,7 @@ pub enum ParseErrorKind {
         verses: usize,
         passages: usize,
     },
-    /// `covers` takes a single verse.
+    /// `covers` and `repeats` take a single verse.
     SeveralVerses,
     RepeatedVerse(Locator),
     RepeatedPassage(PassageId),
@@ -168,6 +170,7 @@ impl Versification {
             let parsed = parse_statement(statement, home).map_err(&fail)?;
             let passages = match &parsed {
                 Statement::Verses(verses) => verses.iter().flat_map(|verse| &verse.1).collect(),
+                Statement::Repeats(_, groups) => groups.iter().flatten().collect(),
                 Statement::Lacks(passages) => passages.iter().collect::<Vec<_>>(),
             };
             for passage in passages {
@@ -188,10 +191,23 @@ impl Versification {
                         }
                         result.verses.push(Verse {
                             locator,
+                            nth: 0,
                             passages,
                             line,
                         });
                     }
+                }
+                Statement::Repeats(locator, groups) => {
+                    if !seen_verses.insert(locator.clone()) {
+                        return Err(fail(ParseErrorKind::RepeatedVerse(locator)));
+                    }
+                    let verses = groups.into_iter().enumerate();
+                    result.verses.extend(verses.map(|(nth, passages)| Verse {
+                        locator: locator.clone(),
+                        nth,
+                        passages,
+                        line,
+                    }));
                 }
             }
         }
@@ -228,7 +244,7 @@ impl Versification {
     /// The verses of another edition that go with a chapter of this one, wherever the
     /// other has them. A verse that this edition lacks goes with the verse before it.
     #[must_use]
-    pub fn matching<'a>(&self, chapter: Label, other: &'a Self) -> Vec<&'a Locator> {
+    pub fn matching<'a>(&self, chapter: Label, other: &'a Self) -> Vec<&'a Verse> {
         // Whether each passage is in the chapter.
         let mut passages: HashMap<&PassageId, bool> = HashMap::new();
         for verse in &self.verses {
@@ -248,19 +264,21 @@ impl Versification {
         for (verse, place) in other.verses.iter().zip(places) {
             inside = place.unwrap_or(inside);
             if inside {
-                found.push(&verse.locator);
+                found.push(verse);
             }
         }
         found
     }
 
-    /// The passages of a verse. Empty if the file doesn't mention it.
+    /// A verse by its number and how many before it have the same one. Past the last
+    /// that the file mentions, it is the last. `None` if the file has no such number.
     #[must_use]
-    pub fn passages(&self, chapter: Label, label: Label) -> &[PassageId] {
+    pub fn verse(&self, chapter: Label, label: Label, nth: usize) -> Option<&Verse> {
         self.verses
             .iter()
-            .find(|verse| verse.locator.labels() == [chapter, label])
-            .map_or(&[], |verse| &verse.passages)
+            .filter(|verse| verse.locator.labels() == [chapter, label])
+            .take(nth + 1)
+            .last()
     }
 
     /// Compares the file with the passage lists it refers to.
@@ -399,6 +417,8 @@ impl<'a> Iterator for Lines<'a> {
 
 enum Statement {
     Verses(Vec<(Locator, Vec<PassageId>)>),
+    /// One number for several verses in turn, with the passages of each.
+    Repeats(Locator, Vec<Vec<PassageId>>),
     Lacks(Vec<PassageId>),
 }
 
@@ -421,16 +441,25 @@ fn parse_statement(text: &str, home: Book) -> Result<Statement, ParseErrorKind> 
         return Ok(Statement::Verses(pairs.collect()));
     }
     if let Some((verse, passages)) = text.split_once(" covers ") {
-        let mut verses = parse_ranges(verse)?;
-        return match (verses.pop(), verses.is_empty()) {
-            (Some(verse), true) => Ok(Statement::Verses(vec![(
-                verse,
-                parse_passages(passages, home)?,
-            )])),
-            _ => Err(ParseErrorKind::SeveralVerses),
-        };
+        let passages = parse_passages(passages, home)?;
+        return Ok(Statement::Verses(vec![(single(verse)?, passages)]));
+    }
+    if let Some((verse, groups)) = text.split_once(" repeats ") {
+        let groups = groups.split('|').map(|group| parse_passages(group, home));
+        return Ok(Statement::Repeats(
+            single(verse)?,
+            groups.collect::<Result<_, _>>()?,
+        ));
     }
     Err(ParseErrorKind::Statement)
+}
+
+fn single(verse: &str) -> Result<Locator, ParseErrorKind> {
+    let mut verses = parse_ranges(verse)?;
+    match (verses.pop(), verses.is_empty()) {
+        (Some(verse), true) => Ok(verse),
+        _ => Err(ParseErrorKind::SeveralVerses),
+    }
 }
 
 /// Passage ranges, each optionally preceded by the code of another book's list.
@@ -506,7 +535,9 @@ impl fmt::Display for ParseError {
         write!(f, "line {}: ", self.line)?;
         match &self.kind {
             ParseErrorKind::Header(form) => write!(f, "expected \"{form}\""),
-            ParseErrorKind::Statement => f.write_str("expected \"=\", \"covers\" or \"lacks\""),
+            ParseErrorKind::Statement => {
+                f.write_str("expected \"=\", \"covers\", \"repeats\" or \"lacks\"")
+            }
             ParseErrorKind::Reference(error) => error.fmt(f),
             ParseErrorKind::Range(range) => write!(f, "invalid range {range:?}"),
             ParseErrorKind::Unequal { verses, passages } => {
@@ -515,7 +546,9 @@ impl fmt::Display for ParseError {
                     "{verses} verses can't be paired with {passages} passages"
                 )
             }
-            ParseErrorKind::SeveralVerses => f.write_str("\"covers\" takes a single verse"),
+            ParseErrorKind::SeveralVerses => {
+                f.write_str("\"covers\" and \"repeats\" take a single verse")
+            }
             ParseErrorKind::RepeatedVerse(verse) => write!(f, "verse {verse} appears twice"),
             ParseErrorKind::RepeatedPassage(passage) => {
                 write!(f, "passage {passage} appears twice")
@@ -635,11 +668,38 @@ mod tests {
         let other = Versification::parse(&file(other)).unwrap();
         let found = |chapter| {
             let verses = lead.matching(Label::Number(chapter, None), &other);
-            verses.iter().map(ToString::to_string).collect::<Vec<_>>()
+            let verses = verses.iter().map(|verse| verse.locator.to_string());
+            verses.collect::<Vec<_>>()
         };
         // 9:1, 1:2 and 3:2 are only in the other.
         assert_eq!(found(1), ["9:1", "1:1", "1:2", "1:3"]);
         assert_eq!(found(2), ["1:3", "3:1", "3:2"]);
+    }
+
+    /// Brenton's Esther gives the number 1:1 to every verse of Addition A.
+    #[test]
+    fn a_number_can_be_repeated() {
+        let text = file("1:1 repeats A:1 | A:2-3 | 1:1\n1:2 = 1:2");
+        let versification = Versification::parse(&text).unwrap();
+        let lists = lists(&["passages PSA\nA:1-3\n1:1-2"]);
+        assert_eq!(versification.check(&lists), []);
+        let chapter = Label::Number(1, None);
+        let verse = |label: u16, nth| {
+            let verse = versification.verse(chapter, Label::Number(label, None), nth)?;
+            let passages = verse.passages.iter().map(|id| id.locator.to_string());
+            Some((verse.nth, passages.collect::<Vec<_>>().join(" ")))
+        };
+        assert_eq!(verse(1, 0), Some((0, "A:1".to_owned())));
+        assert_eq!(verse(1, 1), Some((1, "A:2 A:3".to_owned())));
+        assert_eq!(verse(1, 2), Some((2, "1:1".to_owned())));
+        assert_eq!(verse(1, 3), verse(1, 2));
+        assert_eq!(verse(2, 0), Some((0, "1:2".to_owned())));
+        assert_eq!(verse(3, 0), None);
+
+        let lead = Versification::parse(&file("1:1-3 = A:1-3\n2:1-2 = 1:1-2")).unwrap();
+        let found = lead.matching(chapter, &versification);
+        let found: Vec<_> = found.iter().map(|verse| verse.nth).collect();
+        assert_eq!(found, [0, 1]);
     }
 
     #[test]
@@ -699,6 +759,22 @@ mod tests {
             }
         );
         assert_eq!(kind("1:1-2 covers 1:1"), ParseErrorKind::SeveralVerses);
+        assert_eq!(
+            kind("1:1-2 repeats 1:1 | 1:2"),
+            ParseErrorKind::SeveralVerses
+        );
+        assert!(matches!(
+            kind("1:1 repeats 1:1 |"),
+            ParseErrorKind::Reference(_)
+        ));
+        assert!(matches!(
+            kind("1:1 repeats 1:1 | 1:1"),
+            ParseErrorKind::RepeatedPassage(_)
+        ));
+        assert!(matches!(
+            kind("1:1 repeats 1:1 | 1:2\n1:1 = 1:3"),
+            ParseErrorKind::RepeatedVerse(_)
+        ));
         assert_eq!(kind("1:1"), ParseErrorKind::Statement);
         assert!(matches!(
             kind("1:1 = 1:1\n1:1 = 1:2"),
@@ -739,7 +815,9 @@ mod tests {
     /// parser must not panic.
     #[test]
     fn damaged_files_do_not_panic() {
-        let text = file("51:title covers 51:1-2 # é\n51:1-19 = 51:3-21\n2:35a-c = JOB 1:1-3\n");
+        let text = file(
+            "51:title covers 51:1-2 # é\n51:1-19 = 51:3-21\n2:35a-c = JOB 1:1-3\n3:1 repeats 3:1 | 3:2-3",
+        );
         for (index, character) in text.char_indices() {
             let (before, rest) = text.split_at(index);
             let after = &rest[character.len_utf8()..];

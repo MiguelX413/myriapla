@@ -24,31 +24,60 @@ fn tanakh() -> impl Iterator<Item = Book> {
         .map(|entry| entry.books[0])
 }
 
+/// The books with files for the Septuagint so far.
+const SEPTUAGINT: [Book; 4] = [
+    Book::Genesis,
+    Book::Psalms,
+    Book::GreekEsther,
+    Book::Jeremiah,
+];
+
 fn text(edition: &Edition, book: Book) -> String {
     read(&edition.folder.join(format!("{book}.txt")))
         .unwrap()
         .text
 }
 
+/// The references in an edition's text.
+fn printed(edition: &Edition, book: Book) -> Vec<String> {
+    text(edition, book)
+        .lines()
+        .map(|line| line.split_once('\t').unwrap().0[4..].to_owned())
+        .collect()
+}
+
+/// The references in its versification file.
+fn listed(versifications: &Versifications, edition: &Edition, book: Book) -> Vec<String> {
+    versifications
+        .of(edition, book)
+        .unwrap_or_else(|| panic!("{} {book}", edition.id))
+        .verses()
+        .iter()
+        .map(|verse| verse.locator.to_string())
+        .collect()
+}
+
 #[test]
 fn every_verse_of_the_texts_is_in_the_files() {
     let (editions, versifications) = shipped();
+    let swete = editions.by_id("swete").unwrap();
     for id in ["leningrad", "jps1917", "kjv"] {
         let edition = editions.by_id(id).unwrap();
         for book in tanakh() {
-            let printed: Vec<_> = text(edition, book)
-                .lines()
-                .map(|line| line.split_once('\t').unwrap().0[4..].to_owned())
-                .collect();
-            let listed: Vec<_> = versifications
-                .of(edition, book)
-                .unwrap_or_else(|| panic!("{id} {book}"))
-                .verses()
-                .iter()
-                .map(|verse| verse.locator.to_string())
-                .collect();
-            assert!(printed == listed, "{id} {book}");
+            assert!(
+                printed(edition, book) == listed(&versifications, edition, book),
+                "{id} {book}"
+            );
         }
+    }
+    for book in SEPTUAGINT {
+        let mut printed = printed(swete, book);
+        // Its text has Psalm 151 in the same file, but it counts as another book.
+        printed.retain(|verse| !verse.starts_with("151:"));
+        assert!(
+            printed == listed(&versifications, swete, book),
+            "swete {book}"
+        );
     }
 }
 
@@ -88,6 +117,19 @@ fn known_differences_are_matched() {
         ("kjv", "ISA 64:1", "jps1917", &["63:19"]),
         ("jps1917", "JOL 3:1", "web", &["2:28"]),
         ("kjv", "MAL 4:1", "koren", &["3:19"]),
+        ("kjv", "PSA 51:1", "swete", &["50:3"]),
+        ("kjv", "PSA 23:1", "brenton-english", &["22:1"]),
+        ("miqra", "PSA 10:1", "swete", &["9:22"]),
+        ("brenton-greek", "PSA 113:9", "miqra", &["115:1"]),
+        ("miqra", "PSA 116:10", "swete", &["115:1"]),
+        ("miqra", "PSA 147:12", "brenton-greek", &["147:1"]),
+        ("miqra", "PSA 145:13", "swete", &["144:13"]),
+        ("swete", "JER 26:2", "kjv", &["46:2"]),
+        ("kjv", "JER 31:31", "swete", &["38:31"]),
+        ("swete", "JER 29:8", "brenton-greek", &["30:1"]),
+        ("miqra", "JER 33:14", "swete", &[]),
+        ("swete", "GEN 32:1", "kjv", &["32:1"]),
+        ("brenton-english", "GEN 35:22", "swete", &["35:21", "35:22"]),
     ] {
         let (code, verse) = reference.split_once(' ').unwrap();
         let of = |id| {
@@ -108,12 +150,21 @@ fn no_verse_is_left_out() {
     let (editions, versifications) = shipped();
     let check = &|lead: &str, other: &str| {
         for book in tanakh() {
+            // The Septuagint has files for some books only.
             let of = |id| {
-                versifications
-                    .of(editions.by_id(id).unwrap(), book)
-                    .unwrap()
+                let edition = editions.by_id(id).unwrap();
+                let greek = (book == Book::Esther).then_some(Book::GreekEsther);
+                let of_greek = greek.and_then(|book| versifications.of(edition, book));
+                of_greek.or_else(|| versifications.of(edition, book))
             };
-            let (lead_file, other_file) = (of(lead), of(other));
+            let (Some(lead_file), Some(other_file)) = (of(lead), of(other)) else {
+                let septuagint = |id: &str| id == "swete" || id.starts_with("brenton");
+                assert!(
+                    septuagint(lead) || septuagint(other),
+                    "{lead} {other} {book}"
+                );
+                continue;
+            };
             let mut chapters: Vec<_> = lead_file
                 .verses()
                 .iter()
@@ -123,6 +174,7 @@ fn no_verse_is_left_out() {
             let shown: HashSet<_> = chapters
                 .iter()
                 .flat_map(|chapter| lead_file.matching(*chapter, other_file))
+                .map(|verse| (&verse.locator, verse.nth))
                 .collect();
             let all = other_file.verses().len();
             assert_eq!(shown.len(), all, "{other} {book} beside {lead}");
@@ -134,6 +186,12 @@ fn no_verse_is_left_out() {
             ("jps1917", "kjv"),
             ("miqra", "kjv"),
             ("leningrad", "miqra"),
+            ("kjv", "swete"),
+            ("swete", "kjv"),
+            ("miqra", "brenton-greek"),
+            ("brenton-greek", "miqra"),
+            ("swete", "brenton-english"),
+            ("brenton-english", "swete"),
         ] {
             scope.spawn(move || check(lead, other));
         }
