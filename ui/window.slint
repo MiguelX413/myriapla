@@ -1,4 +1,14 @@
 import { Button, ComboBox, ListView, Palette } from "std-widgets.slint";
+import "fonts/gentium-book/GentiumBook-Regular.ttf";
+import "fonts/gentium-book/GentiumBook-SemiBold.ttf";
+import "fonts/ezra-sil/SILEOT.ttf";
+
+// The fonts of the page. Lists and buttons have the system's.
+global Fonts {
+    out property <string> text: "Gentium Book";
+    // Places every vowel and accent of the Hebrew Bible.
+    out property <string> hebrew: "Ezra SIL";
+}
 
 // A line in the list of books.
 export struct BookLine {
@@ -73,13 +83,15 @@ component PassageView inherits VerticalLayout {
 
     if passage.heading != "": Text {
         text: passage.heading;
-        font-size: 11px;
+        font-family: Fonts.text;
+        font-size: 12px;
         opacity: 0.6;
         horizontal-alignment: passage.right-to-left ? right : left;
     }
     Text {
         text: passage.missing ? "—" : passage.text;
         opacity: passage.missing ? 0.4 : 1;
+        font-family: passage.right-to-left ? Fonts.hebrew : Fonts.text;
         font-size: root.text-size * (passage.right-to-left ? 1.25 : 1);
         wrap: word-wrap;
         horizontal-alignment: passage.right-to-left ? right : left;
@@ -99,7 +111,8 @@ component PanelPage inherits Rectangle {
             spacing: 6px;
             Text {
                 text: panel.title;
-                font-size: 18px;
+                font-family: Fonts.text;
+                font-size: 22px;
                 font-weight: 600;
                 vertical-alignment: center;
                 overflow: elide;
@@ -131,6 +144,8 @@ component PanelPage inherits Rectangle {
             spacing: 20px;
             for heading in panel.headings: Text {
                 text: heading;
+                font-family: Fonts.text;
+                font-size: 15px;
                 opacity: 0.7;
                 wrap: word-wrap;
                 horizontal-stretch: 1;
@@ -155,7 +170,8 @@ component PanelPage inherits Rectangle {
                 Text {
                     width: 48px;
                     text: row.label;
-                    font-size: 12px;
+                    font-family: Fonts.text;
+                    font-size: 13px;
                     opacity: 0.6;
                     horizontal-alignment: right;
                 }
@@ -308,7 +324,7 @@ export component MainWindow inherits Window {
     in property <[string]> placements;
     in property <[string]> columns;
     in property <[string]> problems;
-    in-out property <length> text-size: 17px;
+    in-out property <length> text-size: 19px;
 
     callback arrangement-chosen(int);
     callback book-opened(int);
