@@ -1,7 +1,11 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
 """Convert the published sources of the included texts to data/editions.
 
-Usage: convert_texts.py DOWNLOADS OUTPUT
+Usage: uv run --script tools/convert_texts.py DOWNLOADS OUTPUT
 
 DOWNLOADS holds the archives listed in SOURCES. Each is checked against its
 SHA-256 first, so the same archives always give the same output. See
@@ -16,6 +20,10 @@ import tarfile
 import unicodedata
 import xml.etree.ElementTree as ElementTree
 import zipfile
+from collections import defaultdict
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 
 SOURCES = {
@@ -26,45 +34,149 @@ SOURCES = {
     "kjv.zip": "c79e6b124e97010e0019f82f22cbf3e671861adf35c7d604b249934162cf1935",
 }
 
-HEBREW_BOOKS = dict(
-    Gen="GEN", Exod="EXO", Lev="LEV", Num="NUM", Deut="DEU", Josh="JOS", Judg="JDG",
-    Ruth="RUT", Isa="ISA", Jer="JER", Ezek="EZK", Hos="HOS", Joel="JOL", Amos="AMO",
-    Obad="OBA", Jonah="JON", Mic="MIC", Nah="NAM", Hab="HAB", Zeph="ZEP", Hag="HAG",
-    Zech="ZEC", Mal="MAL", Ps="PSA", Prov="PRO", Job="JOB", Song="SNG", Lam="LAM",
-    Eccl="ECC", Esth="EST", Dan="DAN", Ezra="EZR", Neh="NEH",
-    **{"1Sam": "1SA", "2Sam": "2SA", "1Kgs": "1KI", "2Kgs": "2KI", "1Chr": "1CH", "2Chr": "2CH"},
-)
-GREEK_BOOKS = dict(
-    Matt="MAT", Mark="MRK", Luke="LUK", John="JHN", Acts="ACT", Rom="ROM", Gal="GAL",
-    Eph="EPH", Phil="PHP", Col="COL", Titus="TIT", Phlm="PHM", Heb="HEB", Jas="JAS",
-    Jude="JUD", Rev="REV",
-    **{"1Cor": "1CO", "2Cor": "2CO", "1Thess": "1TH", "2Thess": "2TH", "1Tim": "1TI",
-       "2Tim": "2TI", "1Pet": "1PE", "2Pet": "2PE", "1John": "1JN", "2John": "2JN",
-       "3John": "3JN"},
-)
-SWETE_BOOKS = dict(
-    Gen="GEN", Exo="EXO", Lev="LEV", Num="NUM", Deu="DEU", Jos="JOS", Jdg="JDG", Rut="RUT",
-    Ezr="EZR", Neh="NEH", Psa="PSA", Pro="PRO", Ecc="ECC", Sol="SNG", Job="JOB", Wis="WIS",
-    Sir="SIR", Est="ESG", Jdt="JDT", Tob="TOB", Hos="HOS", Amo="AMO", Mic="MIC", Joe="JOL",
-    Oba="OBA", Jon="JON", Nah="NAM", Hab="HAB", Zep="ZEP", Hag="HAG", Zec="ZEC", Mal="MAL",
-    Isa="ISA", Jer="JER", Bar="BAR", Lam="LAM", Epj="LJE", Eze="EZK", Dat="DAG", Sut="SUS",
-    Bet="BEL",
-    **{"1Sa": "1SA", "2Sa": "2SA", "1Ki": "1KI", "2Ki": "2KI", "1Ch": "1CH", "2Ch": "2CH",
-       "1Es": "1ES", "1Ma": "1MA", "2Ma": "2MA", "3Ma": "3MA", "4Ma": "4MA"},
-)
+HEBREW_BOOKS = {
+    "Gen": "GEN",
+    "Exod": "EXO",
+    "Lev": "LEV",
+    "Num": "NUM",
+    "Deut": "DEU",
+    "Josh": "JOS",
+    "Judg": "JDG",
+    "Ruth": "RUT",
+    "Isa": "ISA",
+    "Jer": "JER",
+    "Ezek": "EZK",
+    "Hos": "HOS",
+    "Joel": "JOL",
+    "Amos": "AMO",
+    "Obad": "OBA",
+    "Jonah": "JON",
+    "Mic": "MIC",
+    "Nah": "NAM",
+    "Hab": "HAB",
+    "Zeph": "ZEP",
+    "Hag": "HAG",
+    "Zech": "ZEC",
+    "Mal": "MAL",
+    "Ps": "PSA",
+    "Prov": "PRO",
+    "Job": "JOB",
+    "Song": "SNG",
+    "Lam": "LAM",
+    "Eccl": "ECC",
+    "Esth": "EST",
+    "Dan": "DAN",
+    "Ezra": "EZR",
+    "Neh": "NEH",
+    "1Sam": "1SA",
+    "2Sam": "2SA",
+    "1Kgs": "1KI",
+    "2Kgs": "2KI",
+    "1Chr": "1CH",
+    "2Chr": "2CH",
+}
+GREEK_BOOKS = {
+    "Matt": "MAT",
+    "Mark": "MRK",
+    "Luke": "LUK",
+    "John": "JHN",
+    "Acts": "ACT",
+    "Rom": "ROM",
+    "Gal": "GAL",
+    "Eph": "EPH",
+    "Phil": "PHP",
+    "Col": "COL",
+    "Titus": "TIT",
+    "Phlm": "PHM",
+    "Heb": "HEB",
+    "Jas": "JAS",
+    "Jude": "JUD",
+    "Rev": "REV",
+    "1Cor": "1CO",
+    "2Cor": "2CO",
+    "1Thess": "1TH",
+    "2Thess": "2TH",
+    "1Tim": "1TI",
+    "2Tim": "2TI",
+    "1Pet": "1PE",
+    "2Pet": "2PE",
+    "1John": "1JN",
+    "2John": "2JN",
+    "3John": "3JN",
+}
+SWETE_BOOKS = {
+    "Gen": "GEN",
+    "Exo": "EXO",
+    "Lev": "LEV",
+    "Num": "NUM",
+    "Deu": "DEU",
+    "Jos": "JOS",
+    "Jdg": "JDG",
+    "Rut": "RUT",
+    "Ezr": "EZR",
+    "Neh": "NEH",
+    "Psa": "PSA",
+    "Pro": "PRO",
+    "Ecc": "ECC",
+    "Sol": "SNG",
+    "Job": "JOB",
+    "Wis": "WIS",
+    "Sir": "SIR",
+    "Est": "ESG",
+    "Jdt": "JDT",
+    "Tob": "TOB",
+    "Hos": "HOS",
+    "Amo": "AMO",
+    "Mic": "MIC",
+    "Joe": "JOL",
+    "Oba": "OBA",
+    "Jon": "JON",
+    "Nah": "NAM",
+    "Hab": "HAB",
+    "Zep": "ZEP",
+    "Hag": "HAG",
+    "Zec": "ZEC",
+    "Mal": "MAL",
+    "Isa": "ISA",
+    "Jer": "JER",
+    "Bar": "BAR",
+    "Lam": "LAM",
+    "Epj": "LJE",
+    "Eze": "EZK",
+    "Dat": "DAG",
+    "Sut": "SUS",
+    "Bet": "BEL",
+    "1Sa": "1SA",
+    "2Sa": "2SA",
+    "1Ki": "1KI",
+    "2Ki": "2KI",
+    "1Ch": "1CH",
+    "2Ch": "2CH",
+    "1Es": "1ES",
+    "1Ma": "1MA",
+    "2Ma": "2MA",
+    "3Ma": "3MA",
+    "4Ma": "4MA",
+}
 # Books that Swete prints in a second text: Codex Sinaiticus for Tobit, and the Old
 # Greek beside Theodotion for Daniel.
-SWETE_SECOND_BOOKS = dict(Tbs="TOB", Dan="DAG", Sus="SUS", Bel="BEL")
+SWETE_SECOND_BOOKS = {
+    "Tbs": "TOB",
+    "Dan": "DAG",
+    "Sus": "SUS",
+    "Bel": "BEL",
+}
 # Not in the program's list of books yet.
 SWETE_OMITTED = {"Pss", "Ode", "1En"}
 
 
+@dataclass
 class Edition:
-    def __init__(self, name):
-        self.name = name
-        self.books = {}
+    name: str
+    # The text of each verse, by book and then by reference.
+    books: dict[str, dict[str, str]] = field(default_factory=dict)
 
-    def add(self, book, locator, text):
+    def add(self, book: str, locator: str, text: str) -> None:
         text = " ".join(text.split())
         where = f"{self.name} {book} {locator}"
         if not text:
@@ -74,15 +186,17 @@ class Edition:
             raise ValueError(f"{where}: appears twice")
         verses[locator] = text
 
-    def write(self, output):
+    def write(self, output: Path) -> None:
         directory = output / self.name
         directory.mkdir(parents=True, exist_ok=True)
         for book, verses in self.books.items():
             lines = (f"{book} {locator}\t{text}\n" for locator, text in verses.items())
-            (directory / f"{book}.txt").write_text("".join(lines), encoding="utf-8", newline="\n")
+            (directory / f"{book}.txt").write_text(
+                "".join(lines), encoding="utf-8", newline="\n"
+            )
 
 
-def read_archive(data, pattern):
+def read_archive(data: bytes, pattern: str) -> Iterator[tuple[str, str]]:
     """Yield the name and content of each matching file, without extracting any."""
     if data[:2] == b"PK":
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -92,21 +206,25 @@ def read_archive(data, pattern):
     else:
         with tarfile.open(fileobj=io.BytesIO(data)) as archive:
             for member in sorted(archive.getmembers(), key=lambda member: member.name):
-                if member.isfile() and re.search(pattern, member.name):
-                    yield member.name, archive.extractfile(member).read().decode("utf-8-sig")
+                file = archive.extractfile(member)
+                # None for directories.
+                if file and re.search(pattern, member.name):
+                    yield member.name, file.read().decode("utf-8-sig")
 
 
-def leningrad(data):
+def leningrad(data: bytes) -> Edition:
     edition = Edition("leningrad")
-    for name, content in read_archive(data, r"/wlc/(?!VerseMap)\w+\.xml$"):
+    for _, content in read_archive(data, r"/wlc/(?!VerseMap)\w+\.xml$"):
         for verse in ElementTree.fromstring(content).iter():
             if verse.tag.endswith("}verse"):
-                source, chapter, number = verse.get("osisID").split(".")
-                edition.add(HEBREW_BOOKS[source], f"{chapter}:{number}", hebrew_verse(verse))
+                source, chapter, number = verse.attrib["osisID"].split(".")
+                edition.add(
+                    HEBREW_BOOKS[source], f"{chapter}:{number}", hebrew_verse(verse)
+                )
     return edition
 
 
-def hebrew_verse(verse):
+def hebrew_verse(verse: ElementTree.Element) -> str:
     """Written forms go in (), and what is read instead in []."""
     parts = []
     for element in verse:
@@ -126,11 +244,11 @@ def hebrew_verse(verse):
     return "".join(parts).replace("/", "")
 
 
-def sblgnt(data):
+def sblgnt(data: bytes) -> Edition:
     edition = Edition("sblgnt")
     # Digits number repeated marks within a verse.
     apparatus = dict.fromkeys(map(ord, "⸀⸁⸂⸃⸄⸅0123456789"))
-    for name, content in read_archive(data, r"/data/sblgnt/text/\w+\.txt$"):
+    for _, content in read_archive(data, r"/data/sblgnt/text/\w+\.txt$"):
         for line in content.splitlines():
             reference, tab, text = line.partition("\t")
             if not tab:
@@ -141,7 +259,7 @@ def sblgnt(data):
     return edition
 
 
-def swete(data):
+def swete(data: bytes) -> tuple[Edition, Edition]:
     files = dict(read_archive(data, r"/0[01]-Swete_\w+\.csv$"))
     words, verses = (
         [line.split("\t") for line in files[name].splitlines()]
@@ -151,7 +269,7 @@ def swete(data):
         raise ValueError("swete: word numbers are not consecutive")
     first, second = Edition("swete"), Edition("swete-second")
     starts = [int(start) - 1 for start, _ in verses] + [len(words)]
-    for (_, reference), start, end in zip(verses, starts, starts[1:]):
+    for (_, reference), (start, end) in zip(verses, pairwise(starts), strict=True):
         source, locator = reference.split(".")
         text = " ".join(word for _, word in words[start:end])
         text = unicodedata.normalize("NFC", text.replace("⸆", ""))
@@ -174,7 +292,7 @@ def swete(data):
     return first, second
 
 
-def lettered(source, locator, text):
+def lettered(source: str, locator: str, text: str) -> Iterator[tuple[str, str]]:
     """Split off the verses that Swete prints with letters, coded [1], [2]..."""
     text = re.sub("[⸂⸃]", "", text)
     if (source, locator) in (("2Sa", "23:30"), ("Sir", "30:24")):
@@ -182,14 +300,22 @@ def lettered(source, locator, text):
         text = re.sub(r"\[\d+\]", "", text)
     pieces = re.split(r"\[(\d+)\]", text)
     yield locator, pieces[0]
-    for number, portion in zip(map(int, pieces[1::2]), pieces[2::2]):
+    for number, portion in zip(map(int, pieces[1::2]), pieces[2::2], strict=True):
         yield f"{locator}{chr(ord('a') + number - 1)}", portion
 
 
-ADDITIONS = {"1:1": "A", "3:13": "B", "4:17": "C", "5:1": "D", "5:2": "D", "8:12": "E", "10:3": "F"}
+ADDITIONS = {
+    "1:1": "A",
+    "3:13": "B",
+    "4:17": "C",
+    "5:1": "D",
+    "5:2": "D",
+    "8:12": "E",
+    "10:3": "F",
+}
 
 
-def esther(locator, text):
+def esther(locator: str, text: str) -> Iterator[tuple[str, str]]:
     """Give the six additions Swete's lettered chapters. ⸂ ⸃ enclose each one."""
     if locator not in ADDITIONS:
         yield locator, text
@@ -198,12 +324,22 @@ def esther(locator, text):
     pieces = re.split(r"\[(\d+)\]", re.sub("[⸂⸃]", "", text))
     if pieces[0].strip():
         yield locator, pieces[0]
-    for number, portion in zip(pieces[1::2], pieces[2::2]):
+    for number, portion in zip(pieces[1::2], pieces[2::2], strict=True):
         # Swete counts the verse after Addition A as 18, which is also his 1:1.
-        yield ("1:1" if (chapter, number) == ("A", "18") else f"{chapter}:{number}"), portion
+        yield (
+            ("1:1" if (chapter, number) == ("A", "18") else f"{chapter}:{number}"),
+            portion,
+        )
 
 
-def usfm_verses(content):
+def usfm_book(content: str) -> str:
+    match = re.match(r"\\id (\w+)", content)
+    if not match:
+        raise ValueError(f"no book code: {content[:60]!r}")
+    return match[1]
+
+
+def usfm_verses(content: str) -> Iterator[tuple[str, str]]:
     """Yield (locator, text) from the small part of USFM the two sources use."""
     content = re.sub(r"\\f .*?\\f\*", "", content, flags=re.S)
     content = re.sub(r"\\s1[^\n]*|\\ms1[^\n]*|\\b\b", "", content)
@@ -227,49 +363,55 @@ def usfm_verses(content):
             yield f"{chapter}:title", text
         elif marker in ("p", "q1"):
             if text:
-                yield (f"{chapter}:{label}" if started else f"{chapter}:unnumbered"), text
+                yield (
+                    (f"{chapter}:{label}" if started else f"{chapter}:unnumbered"),
+                    text,
+                )
         else:
             raise ValueError(f"unexpected marker {marker} in chapter {chapter}")
 
 
-def kjv(data):
+def kjv(data: bytes) -> Edition:
     edition = Edition("kjv")
-    for name, content in read_archive(data, r"(?<!FRT)eng-kjv\.usfm$"):
-        book = re.match(r"\\id (\w+)", content)[1]
-        gathered, paragraphs = {}, 0
+    for _, content in read_archive(data, r"(?<!FRT)eng-kjv\.usfm$"):
+        book = usfm_book(content)
+        gathered = defaultdict[str, list[str]](list)
+        paragraphs = 0
         for locator, text in usfm_verses(content):
             if locator.endswith(":unnumbered"):
                 if book != "SIR":
                     raise ValueError(f"kjv {book} {locator}: {text[:60]}")
                 paragraphs += 1
                 locator = f"prologue:{paragraphs}"
-            gathered.setdefault(locator, []).append(text)
+            gathered[locator].append(text)
         for locator, texts in gathered.items():
             edition.add(book, locator, " ".join(texts).replace("¶", ""))
     return edition
 
 
-def jps(data):
+def jps(data: bytes) -> Edition:
     """Restore the printed edition's Hebrew numbering, given as (51-3)."""
     edition = Edition("jps1917")
-    for name, content in read_archive(data, r"engjps\.usfm$"):
-        book = re.match(r"\\id (\w+)", content)[1]
-        gathered = {}
+    for _, content in read_archive(data, r"engjps\.usfm$"):
+        book = usfm_book(content)
+        gathered = defaultdict[str, list[str]](list)
         for locator, text in usfm_verses(content):
             if book == "PSA":
                 text = re.sub(r"^BOOK [IV]+ ", "", text)
             pieces = re.split(r"\((\d+)-(\d+)\)", text)
             if pieces[0].strip():
-                gathered.setdefault(locator, []).append(pieces[0])
-            for chapter, verse, portion in zip(pieces[1::3], pieces[2::3], pieces[3::3]):
-                gathered.setdefault(f"{chapter}:{verse}", []).append(portion)
+                gathered[locator].append(pieces[0])
+            for chapter, verse, portion in zip(
+                pieces[1::3], pieces[2::3], pieces[3::3], strict=True
+            ):
+                gathered[f"{chapter}:{verse}"].append(portion)
         for locator, texts in gathered.items():
             edition.add(book, locator, " ".join(texts))
     renumber_psalm_70(edition.books["PSA"])
     return edition
 
 
-def renumber_psalm_70(psalms):
+def renumber_psalm_70(psalms: dict[str, str]) -> None:
     """Number the heading, as the printed edition does. The source omits this."""
     verses = [psalms[f"70:{number}"] for number in range(1, 6)]
     heading, memorial, first = verses[0].partition("to make memorial.")
@@ -280,14 +422,16 @@ def renumber_psalm_70(psalms):
     entries = []
     for locator, text in psalms.items():
         if locator == "70:1":
-            entries += [(f"70:{number}", text) for number, text in enumerate(renumbered, 1)]
+            entries += [
+                (f"70:{number}", text) for number, text in enumerate(renumbered, 1)
+            ]
         elif not locator.startswith("70:"):
             entries.append((locator, text))
     psalms.clear()
     psalms.update(entries)
 
 
-def correct(edition, path):
+def correct(edition: Edition, path: Path) -> None:
     """Apply a list of corrections: reference, wrong text and right text per line.
 
     The wrong text must occur exactly once in the verse, so a correction can't go
@@ -304,7 +448,7 @@ def correct(edition, path):
         edition.books[book][locator] = text.replace(wrong, right)
 
 
-def main():
+def main() -> None:
     downloads, output = map(Path, sys.argv[1:])
     data = {}
     for name, expected in SOURCES.items():
@@ -322,7 +466,13 @@ def main():
     correct(editions[-1], Path(__file__).with_name("jps1917-corrections.tsv"))
     for edition in editions:
         edition.write(output)
-        print(edition.name, len(edition.books), "books", sum(map(len, edition.books.values())), "verses")
+        print(
+            edition.name,
+            len(edition.books),
+            "books",
+            sum(map(len, edition.books.values())),
+            "verses",
+        )
 
 
 if __name__ == "__main__":
