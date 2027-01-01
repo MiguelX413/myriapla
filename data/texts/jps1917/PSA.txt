@@ -1080,11 +1080,12 @@ PSA 69:34	For the LORD hearkeneth unto the needy, and despiseth not His prisoner
 PSA 69:35	Let heaven and earth praise Him, the seas, and every thing that moveth therein.
 PSA 69:36	For God will save Zion, and build the cities of Judah; and they shall abide there, and have it in possession.
 PSA 69:37	The seed also of His servants shall inherit it; and they that love His name shall dwell therein.
-PSA 70:1	For the Leader. A Psalm of David; to make memorial. O God, to deliver me, O LORD, to help me, make haste.
-PSA 70:2	Let them be ashamed and abashed that seek after my soul; let them be turned backward and brought to confusion that delight in my hurt.
-PSA 70:3	Let them be turned back by reason of their shame that say: 'Aha, aha.'
-PSA 70:4	Let all those that seek Thee rejoice and be glad in Thee; and let such as love Thy salvation say continually: 'Let God be magnified.'
-PSA 70:5	But I am poor and needy; O God, make haste unto me; Thou art my help and my deliverer; O LORD, tarry not.
+PSA 70:1	For the Leader. A Psalm of David; to make memorial.
+PSA 70:2	O God, to deliver me, O LORD, to help me, make haste.
+PSA 70:3	Let them be ashamed and abashed that seek after my soul; let them be turned backward and brought to confusion that delight in my hurt.
+PSA 70:4	Let them be turned back by reason of their shame that say: 'Aha, aha.'
+PSA 70:5	Let all those that seek Thee rejoice and be glad in Thee; and let such as love Thy salvation say continually: 'Let God be magnified.'
+PSA 70:6	But I am poor and needy; O God, make haste unto me; Thou art my help and my deliverer; O LORD, tarry not.
 PSA 71:1	In Thee, O LORD, have I taken refuge; let me never be ashamed.
 PSA 71:2	Deliver me in Thy righteousness, and rescue me; incline Thine ear unto me, and save me.
 PSA 71:3	Be Thou to me a sheltering rock, whereunto I may continually resort, which Thou hast appointed to save me; for Thou art my rock and my fortress.
@@ -1630,7 +1631,7 @@ PSA 99:8	O LORD our God, Thou didst answer them; a forgiving God wast Thou unto 
 PSA 99:9	Exalt ye the LORD our God, and worship at His holy hill; for the LORD our God is holy.
 PSA 100:1	A Psalm of thanksgiving. Shout unto the LORD, all the earth.
 PSA 100:2	Serve the LORD with gladness; come before His presence with singing.
-PSA 100:3	Know ye that the LORD He is God; it is He that hath made us, and we our His, His people, and the flock of His pasture.
+PSA 100:3	Know ye that the LORD He is God; it is He that hath made us, and we are His, His people, and the flock of His pasture.
 PSA 100:4	Enter into His gates with thanksgiving, and into His courts with praise; give thanks unto Him, and bless His name.
 PSA 100:5	For the LORD is good; His mercy endureth for ever; and His faithfulness unto all generations.
 PSA 101:1	A Psalm of David. I will sing of mercy and justice; unto Thee, O LORD, will I sing praises.

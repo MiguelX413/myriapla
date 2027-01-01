@@ -1,0 +1,21 @@
+# Errors in the eBible.org copy of JPS 1917: reference, wrong, right. In Exodus 6:3 it
+# replaces the Hebrew name with "Jehovah"; the others are typing errors.
+#
+# Found by comparing it with the copies at Sefaria and Wikisource. Those two share
+# some errors with each other, so a reading is corrected only where the sense or the
+# Hebrew shows that it is wrong.
+GEN 32:28	And be said	And he said
+EXO 6:3	My name Jehovah	My name יהוה
+LEV 1:1	THE LORD called	AND THE LORD called
+LEV 10:6	neither tend	neither rend
+LEV 18:15	thy son' wife	thy son's wife
+NUM 16:6	censors	censers
+DEU 16:4	all they borders	all thy borders
+2SA 15:14	or else none	for else none
+2SA 22:27	show myself pure	show Thyself pure
+1KI 12:21	Jerusalem, be assembled	Jerusalem, he assembled
+2CH 6:32	when be shall	when he shall
+PSA 100:3	we our His	we are His
+EST 8:15	a rob of	a robe of
+DAN 2:23	who hath given	who hast given
+EZR 8:27	bowels	bowls

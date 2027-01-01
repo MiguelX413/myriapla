@@ -28,8 +28,22 @@ and Logos Bible Software.
 - **KJV:** Strong's numbers, footnotes, section headings, the notes after the letters
   and the marking of added words are left out. Psalm headings are `title`.
 - **JPS 1917:** the source follows English numbering and gives the printed edition's
-  Hebrew numbers in brackets. The Hebrew numbers are restored. The source has none for
-  Psalm 70, which is therefore still numbered as in English Bibles.
+  Hebrew numbers in brackets. The Hebrew numbers are restored, including in Psalm 70,
+  where the source omits them. Errors listed in `tools/jps1917-corrections.tsv`
+  are corrected.
 
 Swete's text lacks many verses that other editions have. Their numbers are missing
 here too.
+
+## Checks
+
+The Leningrad Codex and JPS 1917 were compared verse by verse with
+[Sefaria](https://www.sefaria.org)'s copies, and JPS 1917 also with
+[Wikisource](https://en.wikisource.org/wiki/Bible_(Jewish_Publication_Society_1917)).
+
+- Sefaria numbers the Ten Commandments differently from the Leningrad Codex in Exodus
+  20 and Deuteronomy 5, and prints Numbers 25:19 as part of 26:1.
+- Malachi 3:16 has את where Sefaria has אל, and the written form in Ezekiel 4:6
+  differs by one letter.
+- Nehemiah 7 has 73 verses in JPS 1917 and 72 in the Leningrad Codex, which lacks the
+  verse about horses and mules.

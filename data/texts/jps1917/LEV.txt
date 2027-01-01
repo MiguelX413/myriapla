@@ -1,4 +1,4 @@
-LEV 1:1	THE LORD called unto Moses, and spoke unto him out of the tent of meeting, saying:
+LEV 1:1	AND THE LORD called unto Moses, and spoke unto him out of the tent of meeting, saying:
 LEV 1:2	Speak unto the children of Israel, and say unto them: When any man of you bringeth an offering unto the LORD, ye shall bring your offering of the cattle, even of the herd or of the flock.
 LEV 1:3	If his offering be a burnt-offering of the herd, he shall offer it a male without blemish; he shall bring it to the door of the tent of meeting, that he may be accepted before the LORD.
 LEV 1:4	And he shall lay his hand upon the head of the burnt-offering; and it shall be accepted for him to make atonement for him.
@@ -235,7 +235,7 @@ LEV 10:2	And there came forth fire from before the LORD, and devoured them, and 
 LEV 10:3	Then Moses said unto Aaron: 'This is it that the LORD spoke, saying: Through them that are nigh unto Me I will be sanctified, and before all the people I will be glorified.' And Aaron held his peace.
 LEV 10:4	And Moses called Mishael and Elzaphan, the sons of Uzziel the uncle of Aaron, and said unto them: 'Draw near, carry your brethren from before the sanctuary out of the camp.'
 LEV 10:5	So they drew near, and carried them in their tunics out of the camp, as Moses had said.
-LEV 10:6	And Moses said unto Aaron, and unto Eleazar and unto Ithamar, his sons: 'Let not the hair of your heads go loose, neither tend your clothes, that ye die not, and that He be not wroth with all the congregation; but let your brethren, the whole house of Israel, bewail the burning which the LORD hath kindled.
+LEV 10:6	And Moses said unto Aaron, and unto Eleazar and unto Ithamar, his sons: 'Let not the hair of your heads go loose, neither rend your clothes, that ye die not, and that He be not wroth with all the congregation; but let your brethren, the whole house of Israel, bewail the burning which the LORD hath kindled.
 LEV 10:7	And ye shall not go out from the door of the tent of meeting, lest ye die; for the anointing oil of the LORD is upon you.' And they did according to the word of Moses.
 LEV 10:8	And the LORD spoke unto Aaron, saying:
 LEV 10:9	'Drink no wine nor strong drink, thou, nor thy sons with thee, when ye go into the tent of meeting, that ye die not; it shall be a statute forever throughout your generations.
@@ -518,7 +518,7 @@ LEV 18:11	The nakedness of thy father's wife's daughter, begotten of thy father,
 LEV 18:12	Thou shalt not uncover the nakedness of thy father's sister: she is thy father's near kinswoman.
 LEV 18:13	Thou shalt not uncover the nakedness of thy mother's sister; for she is thy mother's near kinswoman.
 LEV 18:14	Thou shalt not uncover the nakedness of thy fathers brother, thou shalt not approach to his wife: she is thine aunt.
-LEV 18:15	Thou shalt not uncover the nakedness of thy daughter-in-law: she is thy son' wife; thou shalt not uncover her nakedness.
+LEV 18:15	Thou shalt not uncover the nakedness of thy daughter-in-law: she is thy son's wife; thou shalt not uncover her nakedness.
 LEV 18:16	Thou shalt not uncover the nakedness of thy brother's wife: it is thy brother's nakedness.
 LEV 18:17	Thou shalt not uncover the nakedness of a woman and her daughter; thou shalt not take her son's daughter, or her daughter's daughter, to uncover her nakedness: they are near kinswomen; it is lewdness.
 LEV 18:18	And thou shalt not take a woman to her sister, to be a rival to her, to uncover her nakedness, beside the other in her lifetime.

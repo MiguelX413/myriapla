@@ -378,7 +378,7 @@
 2SA 15:11	And with Absalom went two hundred men out of Jerusalem, that were invited, and went in their simplicity; and they knew not any thing.
 2SA 15:12	And Absalom sent for Ahithophel the Gilonite, David's counsellor, from his city, even from Giloh, while he offered the sacrifices. And the conspiracy was strong; for the people increased continually with Absalom.
 2SA 15:13	And there came a messenger to David, saying: 'The hearts of the men of Israel are after Absalom.'
-2SA 15:14	And David said unto all his servants that were with him at Jerusalem: 'Arise, and let us flee; or else none of us shall escape from Absalom; make speed to depart, lest he overtake us quickly, and bring down evil upon us, and smite the city with the edge of the sword.'
+2SA 15:14	And David said unto all his servants that were with him at Jerusalem: 'Arise, and let us flee; for else none of us shall escape from Absalom; make speed to depart, lest he overtake us quickly, and bring down evil upon us, and smite the city with the edge of the sword.'
 2SA 15:15	And the king's servants said unto the king: 'Behold, thy servants are ready to do whatsoever my lord the king shall choose.'
 2SA 15:16	And the king went forth, and all his household after him. And the king left ten women, that were concubines, to keep the house.
 2SA 15:17	And the king went forth, and all the people after him; and they tarried in Beth-merhak.
@@ -604,7 +604,7 @@
 2SA 22:24	And I was single-hearted toward Him, and I kept myself from mine iniquity.
 2SA 22:25	Therefore hath the LORD recompensed me according to my righteousness, according to my cleanness in His eyes.
 2SA 22:26	With the merciful Thou dost show Thyself merciful, with the upright man Thou dost show Thyself upright,
-2SA 22:27	With the pure Thou dost show myself pure; and with the crooked Thou dost show Thyself subtle.
+2SA 22:27	With the pure Thou dost show Thyself pure; and with the crooked Thou dost show Thyself subtle.
 2SA 22:28	And the afflicted people Thou dost save; but Thine eyes are upon the haughty, that Thou mayest humble them.
 2SA 22:29	For Thou art my lamp, O LORD; and the LORD doth lighten my darkness.
 2SA 22:30	For by Thee I run upon a troop; by my God do I scale a wall.

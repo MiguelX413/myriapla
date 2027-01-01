@@ -265,7 +265,43 @@ def jps(data):
                 gathered.setdefault(f"{chapter}:{verse}", []).append(portion)
         for locator, texts in gathered.items():
             edition.add(book, locator, " ".join(texts))
+    renumber_psalm_70(edition.books["PSA"])
     return edition
+
+
+def renumber_psalm_70(psalms):
+    """Number the heading, as the printed edition does. The source omits this."""
+    verses = [psalms[f"70:{number}"] for number in range(1, 6)]
+    heading, memorial, first = verses[0].partition("to make memorial.")
+    if not first or "70:6" in psalms:
+        raise ValueError("jps1917 PSA 70: not numbered as expected")
+    renumbered = [heading + memorial, first.strip(), *verses[1:]]
+    # Rebuilt in order, because the order of verses is the order of the file.
+    entries = []
+    for locator, text in psalms.items():
+        if locator == "70:1":
+            entries += [(f"70:{number}", text) for number, text in enumerate(renumbered, 1)]
+        elif not locator.startswith("70:"):
+            entries.append((locator, text))
+    psalms.clear()
+    psalms.update(entries)
+
+
+def correct(edition, path):
+    """Apply a list of corrections: reference, wrong text and right text per line.
+
+    The wrong text must occur exactly once in the verse, so a correction can't go
+    stale unnoticed when a source changes.
+    """
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        reference, wrong, right = line.split("\t")
+        book, locator = reference.split(" ")
+        text = edition.books[book][locator]
+        if text.count(wrong) != 1:
+            raise ValueError(f"{edition.name} {reference}: expected {wrong!r} once")
+        edition.books[book][locator] = text.replace(wrong, right)
 
 
 def main():
@@ -283,6 +319,7 @@ def main():
         kjv(data["kjv.zip"]),
         jps(data["jps.zip"]),
     ]
+    correct(editions[-1], Path(__file__).with_name("jps1917-corrections.tsv"))
     for edition in editions:
         edition.write(output)
         print(edition.name, len(edition.books), "books", sum(map(len, edition.books.values())), "verses")

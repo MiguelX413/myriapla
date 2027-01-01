@@ -240,7 +240,7 @@ mod tests {
             ("swete-second", 4, 725),
             ("sblgnt", 27, 7927),
             ("kjv", 80, 36941),
-            ("jps1917", 39, 23207),
+            ("jps1917", 39, 23208),
         ] {
             let edition = edition(id);
             let mut count = 0;
@@ -263,6 +263,9 @@ mod tests {
         };
         starts("kjv", "PSA 51:1", "Have mercy upon me, O God");
         starts("jps1917", "PSA 51:3", "Be gracious unto me, O God");
+        starts("jps1917", "PSA 70:1", "For the Leader");
+        starts("jps1917", "PSA 70:2", "O God, to deliver me");
+        starts("jps1917", "PSA 70:6", "But I am poor and needy");
         starts("swete", "PSA 50:3", "Ἐλέησόν με, ὁ θεός");
         starts("kjv", "PSA 51:title", "To the chief Musician");
         starts("kjv", "JER 46:2", "Against Egypt");
